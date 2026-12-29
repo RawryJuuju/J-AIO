@@ -128,7 +128,8 @@ async function probeOne(field, key) {
 }
 
 async function probe(fields) {
-  const want = fields && fields.length ? fields : Object.keys(PROBES);
+  const want = (fields && fields.length ? fields : Object.keys(PROBES)).filter((f) => Object.prototype.hasOwnProperty.call(PROBES, f));
+  if (!want.length) throw new Error('no valid provider fields');
   const out = {};
   await Promise.all(want.map(async (f) => {
     const all = listFor(f);

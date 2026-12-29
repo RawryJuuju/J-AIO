@@ -890,8 +890,7 @@ function pnlCardModal(chain, input, walletIds) {
     if (!card) return;
     const netPos = card.netEth >= 0;
     const bgCls = bgUrl ? ' pc-img' : '';
-    const bgInline = bgUrl ? ` style="background-image:url('${bgUrl}')"` : '';
-    $('pcBody').innerHTML = `<div class="pcard${bgCls}" id="pcCard"${bgInline}>
+    $('pcBody').innerHTML = `<div class="pcard${bgCls}" id="pcCard">
       <div class="pc-top">
         ${card.image ? `<img src="${esc(card.image)}" alt="">` : ''}
         <div class="pc-col">
@@ -912,6 +911,8 @@ function pnlCardModal(chain, input, walletIds) {
       </div>
       <div class="pc-foot"><span>J-AIO</span><span class="tb-end">${new Date(card.at).toLocaleDateString('en-GB')}</span></div>
     </div>`;
+    // Set the background through CSSOM, never by interpolating the URL into HTML.
+    if (bgUrl) { const cardEl = $('pcCard'); if (cardEl) cardEl.style.backgroundImage = 'url(' + JSON.stringify(String(bgUrl)) + ')'; }
     gate('pcUnit', card.ethUsd != null, card.ethUsd == null ? 'ETH price unavailable' : '');
     gate('pcCopy', true); gate('pcPng', true);
   }

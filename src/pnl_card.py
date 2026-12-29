@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H = 800, 420
 HERE = os.path.dirname(os.path.abspath(__file__))
-FONTDIR = os.path.join(HERE, "fonts")
+FONTDIR = os.path.join(HERE, "..", "public", "fonts")
 
 def F(kind, size):
     return ImageFont.truetype(os.path.join(FONTDIR, f"Poppins-{kind}.ttf"), size)

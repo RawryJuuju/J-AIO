@@ -250,7 +250,7 @@ page('chains', {
           <td class="mono sm mut">${esc(c.key)}</td>
           <td class="num">${c.id}</td>
           <td class="sm">${esc(c.symbol || 'ETH')}</td>
-          <td class="num">${(c.rpcs || []).length}</td>
+          <td class="num">${c.rpcCount != null ? c.rpcCount : (c.rpcs || []).length}</td>
           <td class="sm mut">${c.explorer ? `<a href="${esc(c.explorer)}" target="_blank" rel="noopener">${esc(c.explorer.replace(/^https?:\/\//, ''))}</a>` : '—'}</td>
           <td class="sm">${c.disperse ? '<span class="tag ok">yes</span>' : '<span class="mut">—</span>'}</td>
           <td class="sm"><button class="btn xs" data-priv="${esc(c.key)}" aria-label="Set private broadcast RPC for ${esc(c.name)}">${(S.settings.privateRpcCounts || {})[c.key] ? `<span class="tag ok">${(S.settings.privateRpcCounts[c.key])} set</span>` : 'set'}</button></td>

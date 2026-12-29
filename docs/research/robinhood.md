@@ -1,5 +1,7 @@
 # Robinhood Chain (chain ID 4663) research brief for J-AIO
 
+> **Superseded raw brief.** Its base-fee figure of "~20 gwei" is a unit error: 20,000,000 wei is **0.02 gwei**, and dependent USD estimates in this file are wrong. Its conduit-address discussion is also withdrawn. Use [robinhood-fast.md](robinhood-fast.md) and the canonical [CHAIN-BRIEF-2026-12.md](../CHAIN-BRIEF-2026-12.md) instead; keep this file only as an audit trail of the initial pass.
+
 Research date: 2026-12-29 (Asia/Jakarta). Comparison baseline: J-AIO last commit dbe836c, 2026-10-22. Scope: what changed for Robinhood Chain since October 2026 and what J-AIO should do. No app source was modified: this report only touches `docs/research/robinhood.md`.
 
 Method and evidence labels:

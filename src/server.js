@@ -2,10 +2,9 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const net = require('net');
-const dns = require('dns').promises;
 const { URL } = require('url');
 const { ethers } = require('ethers');
+const { isDiscordWebhookUrl, assertPublicUrl } = require('./urlguard');
 
 const store = require('./store');
 const chainsMod = require('./chains');
@@ -32,47 +31,8 @@ const PORT = Number(process.env.PORT || 8899);
 const HOST = '127.0.0.1';
 const PUB = path.join(__dirname, '..', 'public');
 
-/* ---- outbound URL guards: Discord webhooks and public image fetches ---- */
-function isDiscordWebhookUrl(raw) {
-  try {
-    const u = new URL(String(raw));
-    const host = u.hostname.toLowerCase();
-    return u.protocol === 'https:' && ['discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com'].includes(host)
-      && /^\/api\/webhooks\/\d+\/[\w-]+/.test(u.pathname);
-  } catch { return false; }
-}
-function isPrivateIp(ip) {
-  const v = String(ip).toLowerCase();
-  if (net.isIPv4(v)) {
-    const p = v.split('.').map(Number);
-    return p[0] === 0 || p[0] === 10 || p[0] === 127 || (p[0] === 169 && p[1] === 254)
-      || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) || (p[0] === 192 && p[1] === 168) || p[0] >= 224;
-  }
-  if (net.isIPv6(v)) {
-    if (v === '::1' || v === '::') return true;
-    if (/^(fe8|fe9|fea|feb|fc|fd)/.test(v)) return true;
-    const m = v.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (m) return isPrivateIp(m[1]);
-    return false;
-  }
-  return true;
-}
-async function assertPublicUrl(raw) {
-  let u;
-  try { u = new URL(String(raw)); } catch { throw new Error('invalid URL'); }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('only http/https URLs are supported');
-  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) throw new Error('local hostnames are not allowed');
-  let ips;
-  if (net.isIP(host)) ips = [host];
-  else {
-    try { ips = (await dns.lookup(host, { all: true })).map((x) => x.address); }
-    catch { throw new Error('host could not be resolved'); }
-  }
-  if (!ips.length) throw new Error('host could not be resolved');
-  if (ips.some(isPrivateIp)) throw new Error('private network addresses are not allowed');
-  return u;
-}
+/* Outbound URL policy (private-IP, CGNAT, IPv6 mapped/NAT64 and webhook URL
+   rules) lives in ./urlguard.js and is shared with proxy probing. */
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
@@ -92,6 +52,22 @@ const SECRET_FIELD_NAMES = [
 ];
 const SECRET_KEYS = new Set(SECRET_FIELD_NAMES);
 
+
+function auditErr(e) {
+  return String((e && e.message) || e)
+    .replace(/https?:\/\/[^\s"'<>]+/g, '[url]')
+    .replace(/((?:key|token|secret|pass|auth|webhook|signature)[^=:&\s]*[=:])[^&\s,"']+/gi, '$1[redacted]')
+    .replace(/[A-Za-z0-9+/=_-]{28,}/g, '[long-token]')
+    .slice(0, 240);
+}
+
+// UI polling routes must not count as operator activity or the server-side
+// idle timeout would never fire while a tab is merely open.
+const PASSIVE_ROUTES = new Set([
+  'GET /api/tasks', 'GET /api/activity', 'GET /api/mint/runs', 'GET /api/mint/status',
+  'GET /api/wl/runs', 'GET /api/wl/status', 'GET /api/x/runs', 'GET /api/x/status',
+  'GET /api/nft/autoaccept', 'GET /api/nft/sniper', 'POST /api/gas',
+]);
 
 function send(res, code, obj, raw) {
   const body = JSON.stringify(raw ? obj : jsonSafe(obj));
@@ -153,7 +129,15 @@ const routes = {
   'GET /api/settings': async () => redactSettings(store.readSettings()),
   'POST /api/settings': async (b) => {
     const cur = store.readSettings();
-    const body = b || {};
+    const body = { ...(b || {}) };
+    const ALLOWED_SETTINGS = new Set([
+      'publicRpcOnly', 'autoTipMultiplier', 'ethUsd', 'usdIdr', 'idleLockMinutes', 'theme', 'proxyTestUrl', 'webhookUrl',
+      'flashbotsAuthKey', 'etherscanKey', 'etherscanKeys', 'openseaKey', 'openseaKeys',
+      'heliusKey', 'heliusKeys', 'alchemyKey', 'alchemyKeys',
+    ]);
+    for (const k of Object.keys(body)) {
+      if (!ALLOWED_SETTINGS.has(k)) throw new Error(`unknown setting: ${k}`);
+    }
     const has = (k) => Object.prototype.hasOwnProperty.call(body, k);
     const nonEmpty = (k) => has(k) && body[k] !== '' && body[k] !== null && body[k] !== undefined;
     if (nonEmpty('autoTipMultiplier')) {
@@ -170,6 +154,10 @@ const routes = {
     }
     if (nonEmpty('theme') && !['night', 'light'].includes(body.theme)) throw new Error('theme must be night or light');
     if (nonEmpty('webhookUrl') && body.webhookUrl !== '***' && !isDiscordWebhookUrl(body.webhookUrl)) throw new Error('webhook must be a Discord webhook URL (https://discord.com/api/webhooks/...)');
+    if (nonEmpty('proxyTestUrl')) {
+      const u = await assertPublicUrl(body.proxyTestUrl);
+      body.proxyTestUrl = u.href;
+    }
     const next = { ...cur };
     for (const [k, v] of Object.entries(body)) {
       if (v === '***') continue;                       // untouched redacted secret
@@ -215,7 +203,8 @@ const routes = {
   'POST /api/proxies/group': async (b) => proxies.addGroup(b.name),
   'DELETE /api/proxies/group': async (b) => proxies.removeGroup(b.id),
   'POST /api/proxies/add': async (b) => proxies.addProxies(b.groupId, b.text),
-  'POST /api/proxies/probe': async (b) => proxies.reprobeGroup(b.groupId, b.testUrl),
+  // The probe target is fixed server-side; a caller-supplied testUrl is ignored.
+  'POST /api/proxies/probe': async (b) => proxies.reprobeGroup(b.groupId, null),
   'DELETE /api/proxies': async (b) => proxies.removeProxy(b.groupId, b.proxyId),
 
   'GET /api/wallets': async (b, q) => ({
@@ -225,7 +214,11 @@ const routes = {
   'POST /api/wallets/group': async (b) => wallets.addGroup(b.kind || 'evm', b.name),
   'POST /api/wallets/group/rename': async (b) => wallets.renameGroup(b.kind || 'evm', b.id, b.name),
   'DELETE /api/wallets/group': async (b) => wallets.removeGroup(b.kind || 'evm', b.id),
-  'POST /api/wallets/generate': async (b) => wallets.generate(b.kind || 'evm', b.groupId, Number(b.count || 1), b.prefix),
+  'POST /api/wallets/generate': async (b) => {
+    const n = Number(b.count == null || b.count === '' ? 1 : b.count);
+    if (!Number.isInteger(n) || n < 1 || n > 500) throw new Error('wallet count must be a whole number between 1 and 500');
+    return wallets.generate(b.kind || 'evm', b.groupId, n, b.prefix);
+  },
   'POST /api/wallets/import': async (b) => wallets.importKeys(b.kind || 'evm', b.groupId, b.text),
   'POST /api/wallets/rename': async (b) => wallets.renameWallet(b.kind || 'evm', b.id, b.name),
   'POST /api/wallets/bulk-rename': async (b) => ({ updated: wallets.bulkRename(b.kind || 'evm', b.ids, b.pattern) }),
@@ -428,10 +421,28 @@ const routes = {
       break;
     }
     if (!r || r.status >= 300) throw new Error(`image fetch failed (${r ? r.status : 'redirect loop'})`);
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length > 8 * 1024 * 1024) throw new Error('image too large (max 8MB)');
+    const cancel = async () => { try { if (r.body) await r.body.cancel(); } catch { /* */ } };
     const type = String(r.headers.get('content-type') || 'image/png').split(';')[0].trim();
-    if (!/^image\/(png|jpe?g|webp|gif|avif)$/.test(type)) throw new Error(`not an image (${type})`);
+    if (!/^image\/(png|jpe?g|webp|gif|avif)$/.test(type)) { await cancel(); throw new Error(`not an image (${type})`); }
+    const MAX_IMG = 8 * 1024 * 1024;
+    if (Number(r.headers.get('content-length') || 0) > MAX_IMG) { await cancel(); throw new Error('image too large (max 8MB)'); }
+    // Stream with a hard cap rather than buffering an unbounded response first.
+    let buf;
+    if (r.body && typeof r.body.getReader === 'function') {
+      const reader = r.body.getReader();
+      let total = 0; const chunks = [];
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_IMG) { try { await reader.cancel(); } catch { /* */ } throw new Error('image too large (max 8MB)'); }
+        chunks.push(Buffer.from(value));
+      }
+      buf = Buffer.concat(chunks);
+    } else {
+      buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > MAX_IMG) throw new Error('image too large (max 8MB)');
+    }
     return { dataUrl: `data:${type};base64,${buf.toString('base64')}` };
   },
 
@@ -478,7 +489,7 @@ const routes = {
     if (!isDiscordWebhookUrl(url)) return { ok: false, error: 'only Discord webhook URLs are supported' };
     const t = Date.now();
     try {
-      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: `**J-AIO webhook test** — ${new Date().toISOString()}` }) });
+      const r = await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: `**J-AIO webhook test** - ${new Date().toISOString()}` }) });
       if (!r.ok) return { ok: false, error: `HTTP ${r.status}` };
       return { ok: true, ms: Date.now() - t };
     } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 80) }; }
@@ -494,7 +505,13 @@ const routes = {
   'GET /api/x/runs': async () => xmodule.list(),
   'GET /api/x/status': async (b, q) => xmodule.status(q.runId),
 
-  'GET /api/logs': async (b, q) => ({ lines: store.tailLog(q.name || 'mint-runs.log', Number(q.n || 200)) }),
+  'GET /api/logs': async (b, q) => {
+    const LOG_FILES = new Set(['mint-runs.log', 'sol-runs.log', 'x-runs.log', 'submit-runs.log', 'nft-ops.log', 'audit.log', 'security.log', 'capture.log', 'wl-checks.log', 'funds-sessions.log', 'x-module.log']);
+    const name = String(q.name || 'mint-runs.log');
+    if (!LOG_FILES.has(name)) throw new Error('unknown log file');
+    const n = Number(q.n);
+    return { lines: store.tailLog(name, Number.isFinite(n) ? Math.max(1, Math.min(2000, Math.floor(n))) : 200) };
+  },
 };
 
 function redactSettings(s) {
@@ -618,26 +635,18 @@ const server = http.createServer(async (req, res) => {
     const isOpen = OPEN_ROUTES.has(key) || key === 'POST /api/lock' || key === 'GET /api/fx';
     if (!isOpen && !store.hasSessionToken(req.headers['x-jaio-session'])) return send(res, 401, { error: 'missing or invalid session capability' });
     if (store.isLocked() && !OPEN_ROUTES.has(key)) return send(res, 423, { error: 'vault locked', locked: true });
-    store.touch();
+    if (!PASSIVE_ROUTES.has(key)) store.touch();
+    const started = Date.now();
     try {
       const body = ['POST', 'PUT', 'DELETE'].includes(req.method) ? await readBody(req) : {};
       const q = Object.fromEntries(u.searchParams);
-      const audit = (v) => {
-        const redact = (x, k = '') => {
-          if (/(password|pass|pk|private|secret|token|authorization|session|^urls?$|privateRpc|webhook|hook|apikey|api_key|authkey)/i.test(k)) return '[REDACTED]';
-          if (Array.isArray(x)) return x.map((z) => redact(z, k));
-          if (!x || typeof x !== 'object') return x;
-          return Object.fromEntries(Object.entries(x).map(([kk, vv]) => [kk, redact(vv, kk)]));
-        };
-        try { return JSON.stringify(redact(v)).slice(0, 12000); } catch { return '[unserializable]'; }
-      };
-      store.appendLog('audit.log', `${key} request=${audit(body)} query=${audit(q)}`);
       const out = await handler(body, q);
-      store.appendLog('audit.log', `${key} result=${audit(out)}`);
+      // Audit requests and outcomes only; never bodies, keys, CSVs or results.
+      store.appendLog('audit.log', `${key} ok ${Date.now() - started}ms`);
       const raw = key === 'POST /api/keyprobe';
       return send(res, 200, out ?? { ok: true }, raw);
     } catch (e) {
-      store.appendLog('audit.log', `${key} error=${String(e.message || e).slice(0, 1000)}`);
+      store.appendLog('audit.log', `${key} error ${Date.now() - started}ms: ${auditErr(e)}`);
       return send(res, 400, { error: String(e.message || e).slice(0, 400) });
     }
   }

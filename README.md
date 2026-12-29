@@ -1,44 +1,43 @@
 # J-AIO
 
-**Multi-wallet NFT automation suite** — minting, encrypted wallet vault, whitelist eligibility checking, PnL analytics, and collection operations across **Robinhood Chain** and **EVM chains** (plus Solana wallet operations in the vault).
+**Multi-wallet NFT execution desk** for **Ethereum, Ink, Robinhood Chain** and other EVM networks, with an encrypted wallet vault, minting, eligibility checking, collection operations and a dated research desk. Solana and Bitcoin keys are supported in the vault.
 
-Single self-hosted service: plain Node.js backend (no framework) + vanilla JS single-page frontend, bound to `localhost`.
+Single self-hosted service: plain Node.js backend (no framework) + vanilla JS single-page frontend, bound to `127.0.0.1`.
 
 ---
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────┐
-│  Browser (SPA, vanilla JS)                      │
-│  nav: Minting · NFT · Wallets · Identity · Research · Infra │
-│  shell: Ctrl+K command palette, light/night theme, mobile drawer
-└───────────────┬─────────────────────────────────┘
-                │ JSON API + session capability token
-┌───────────────┴─────────────────────────────────┐
-│  Node.js HTTP server (src/server.js)            │
-│  - vault-locked by default (423 until unlock)   │
-│  - mutating routes require session token        │
-│  - module registry (mint, wallets, wl, ...)     │
-└───────┬─────────────────────────────┬───────────┘
-        │                             │
-   EVM RPCs                    Marketplace APIs
- (Robinhood 4663,              (Blockscout,
-  ETH, Base, ...)               OpenSea, Scatter)
+┌───────────────────────────────────────────────────────────────┐
+│ Browser SPA (vanilla JS)                                      │
+│ nav: Minting · NFT · Wallets · Identity · Research · Infra    │
+│ shell: Ctrl+K palette · night/light theme · mobile drawer     │
+└───────────────────────────────┬───────────────────────────────┘
+                                │ JSON API + per-tab session token
+┌───────────────────────────────┴───────────────────────────────┐
+│ Node.js HTTP server (src/server.js)                           │
+│ - vault locked until unlock; open routes are explicit          │
+│ - non-open APIs + SSE stream require the session token        │
+│ - module registry: mint, wallets, wl, nft, rpc, ...           │
+└───────────────┬───────────────────────────────┬───────────────┘
+                │                               │
+     EVM RPCs / Solana RPC               Marketplace / data APIs
+ (Ethereum, Ink, Robinhood, ...)     (OpenSea, Blockscout, FX, ...)
 ```
 
-- **No framework** — raw `http` server, module-based route registry (`src/*.js` each export their routes)
-- **State** lives entirely in `data/` (gitignored): vault, wallets, settings, projects, caches
-- **Keep-alive SPA routing** — every page renders once into its own container and is hidden (not destroyed) on navigation, so inputs, loaded NFTs and scroll position survive
+- **No framework**: raw `http` server. `src/server.js` owns the route table and session guard; other backend modules export engines and helpers (wallet vault, mint pipeline, RPC, launchpads, etc.).
+- **State** lives entirely in `data/` (gitignored at the repository root): vault, wallets, settings, projects, caches
+- **Keep-alive SPA routing**: every page renders once into its own container and is hidden (not destroyed) on navigation, so inputs, loaded NFTs and scroll position survive
+- **Chain Briefs data** is a tracked asset at `public/data/chain-briefs.json`; the app fetches it at runtime and the root `data/` ignore rule is anchored so it is never skipped.
 
 ### Security model
 
 | Layer | Mechanism |
 |---|---|
 | Wallet storage | AES-256-GCM encrypted vault; key derived from master password via **scrypt** (KDF v2, N=131072; legacy v1 N=16384 auto-migrated) |
-| Master password | Never stored — derived at runtime; vault files `0600`, dir `0700` |
+| Master password | Never stored — derived at runtime; on POSIX systems vault files are created `0600` in a `0700` directory (Windows relies on the user profile ACLs) |
 | Session auth | Random 32-byte `base64url` capability token per session, constant-time comparison, invalidated on lock / idle timeout / shutdown |
-| API surface | All mutating routes require the session token; vault-locked state returns `423` for everything except open routes (`state`, `unlock`, `chains`, `capture`) |
 | API surface | Every API route requires the per-tab session token except `state`, `unlock`, `chains`, `capture`, `lock` and `fx`. Vault-locked state returns `423` for all other routes. SSE `/api/events` validates the token before opening the stream. |
 | Network | Binds to `127.0.0.1` only — not exposed through reverse proxies |
 | Key handling | Private keys leave the vault only to sign locally at execution time; generated keys are shown **once** in a non-dismissible export dialog with copy/download controls |
@@ -102,7 +101,7 @@ The shell has **six navigation groups**, a `Ctrl+K` / `Cmd+K` command palette, a
 | **Settings** | Theme, ETH/USD and gas preferences, webhook, proxy test URL, idle auto-lock, key status and local lock. Numeric fields validate on client and server |
 | **Logs** | Live log viewer (mint runs, WL checks, NFT ops, security, audit) |
 
-Gas Calculator opens from the header. Legacy Check Eligible, Inventory/Transfer and PnL page modules remain in source for compatibility but are retired from navigation; unknown or legacy hashes fall back to Quick Mint.
+Gas Calculator opens from the header. Retired Check Eligible, Inventory/Transfer and PnL pages stay in source as compatibility modules but are hidden from navigation and blocked from direct hashes; unknown or legacy hashes fall back to Quick Mint. Collection Manager's PnL card remains active.
 
 ---
 
@@ -145,46 +144,83 @@ src/                 backend modules
   mint.js            EVM mint engine (preflight, broadcast, throttle modes)
   launchpads.js      launchpad resolvers (SeaDrop/Manifold/Scatter/Transient/OpenSea)
   wl.js              whitelist checker engine
-  nftview.js         inventory, transfers
-  nftops.js          listings, offers, sweep, floor war
+  nftview.js         collection inventory, transfers and PnL collection scan
+  nftops.js          listings, offers, sweep, floor war (uses batchSender.artifact.json)
   sniper.js          phase/supply watchdog
-  pnl.js             multi-wallet PnL scanner (Blockscout public API)
-  pnl_card.py        PnL card PNG renderer
+  pnl.js             PnL card config/theme and summary helpers
+  pnl_card.py        optional standalone Pillow CLI renderer for an 800x420 PnL card
   accounts.js        X/Twitter account pool
   xmodule.js         X/Twitter automation (like, retweet, follow)
   taskmgr.js         task queue/scheduler
-  chains.js          chain registry (Robinhood 4663, ETH, Base, ...)
-  rpc.js / proxies.js  infra registries + probing
-  btc.js / fxrate.js   BTC transfer + FX rates
-  keys.js / abi.js     key probing + ABI resolution
-  notify.js / activity.js  notifications + audit trail
-public/              frontend (vanilla JS SPA)
+  chains.js          chain registry (Ethereum, Ink, Robinhood 4663, Base, ...)
+  rpc.js / proxies.js  RPC and proxy registries, probing and failover
+  fxrate.js          ETH/USD and USD/IDR fallback rates
+  keys.js / abi.js   provider-key probing and ABI resolution
+  notify.js / activity.js  webhook notification helper + audit trail
+  eligibility.js     allowlist / drop eligibility helpers
+  batchSender.artifact.json  committed ABI/bytecode consumed at runtime by nftops.js;
+                     regenerate deliberately from contracts/BatchNftSender.sol with scripts/build-batch-sender.js
+public/              frontend (vanilla JS SPA, self-hosted fonts)
+  index.html         app shell, lock screen, modal/palette/confirm layers
   refresh.css        local Poppins faces, night/light tokens, shell, responsive layouts
+  style.css          original component styles kept for legacy page modules
   js/shell.js        theme, mobile drawer, Ctrl+K command palette, shortcuts
   js/learn.js        Chain Briefs renderer (reads data/chain-briefs.json)
   data/chain-briefs.json  dated Ethereum, Ink and Robinhood briefs
-  fonts/             self-hosted Poppins TTF files, no external font requests
+  fonts/             single Poppins TTF source for UI and src/pnl_card.py
   js/                page modules, shared UI (core.js) and boot/router (boot.js)
 contracts/           Solidity utilities (BatchNftSender)
-scripts/             build helpers (batch sender artifact)
+scripts/             build-batch-sender.js + zero-dependency check.js
 capture/             browser extension for on-chain capture flows
-docs/                research briefs, Chain Briefs article, audits and release notes
+docs/                article, release notes, research, baseline audits and final audit
 ```
+
+`data/`, `logs/`, `node_modules/`, local QA artifacts and editor/OS clutter are gitignored.
 
 ---
 
 ## Setup
 
 ```bash
-npm install
+npm ci               # reproducible install from package-lock.json (registry.npmjs.org)
+npm run check        # syntax + JSON + required-file + accidental-secret smoke check
 npm start            # serves on http://127.0.0.1:8899
 ```
 
-First run: open the UI, set a master password to initialize the vault, then generate or import wallets.
+Use `npm install <pkg>` only when intentionally changing dependencies; commit the regenerated lockfile. First run: open the UI, set a master password to initialize the vault, then generate or import wallets.
 
-Runtime state (wallets, secrets, settings, logs) is created under `data/` and `logs/` — both gitignored. **This repository contains system code only; no credentials are included.**
+Runtime state (wallets, secrets, settings, logs) is created under the root `data/` and `logs/` directories and is gitignored. No live credentials are intentionally present in the tracked tree; the old Arc provider key from earlier history still needs operator revocation (see below).
 
-## Requirements
+### Requirements
 
-- Node.js ≥ 18
-- Python 3 (optional, only for `pnl_card.py` rendering — needs `pillow`)
+- Node.js >= 20 (tested on Node 24; use a current LTS release)
+- npm (the lockfile pins compatible transitive versions; see package.json overrides)
+- Python 3 + Pillow (optional, only for `src/pnl_card.py` PNG rendering)
+- An internet connection for live RPC, FX and marketplace lookups; all data requests can fail over or be replaced with private endpoints in Settings / `JAIO_RPC_<CHAIN>` env vars.
+
+---
+
+## Documentation map
+
+| Document | Purpose |
+|---|---|
+| [CHAIN-BRIEF-2026-12.md](docs/CHAIN-BRIEF-2026-12.md) | Canonical dated research article for Ethereum, Ink and Robinhood Chain (30 sources, 29 Dec 2026 snapshot) |
+| [docs/research/](docs/research/) | Raw working notes behind the article, including corrected figures and the Robinhood fact-check |
+| [docs/audit/](docs/audit/) | Baseline audit reports plus the final total audit (repo, security, dependencies, docs, QA status) |
+| [docs/RELEASE-NOTES-2026-12-29.md](docs/RELEASE-NOTES-2026-12-29.md) | What changed in the UI/UX, backend and security pass, with verification evidence and known limits |
+| [docs/README.md](docs/README.md) | Index of every document and which snapshot is authoritative |
+
+---
+
+## Audit and verification
+
+```bash
+npm run check        # repository smoke check (always runnable)
+npm audit            # dependency advisory check (expected: 0 known advisories)
+```
+
+The 29 December 2026 pass also ran browser QA with a seeded vault outside the repository: 56 Playwright flow assertions, axe-core on 19 pages x 2 viewports x 2 themes (0 violations), 390-1280 px overflow probes, RPC/ABI/FX live probes, and session/secret/SSRF checks. See [docs/audit/2026-12-29-full-audit.md](docs/audit/2026-12-29-full-audit.md) for the current audit, residual risks and reproduction notes. No real on-chain transaction was broadcast in QA.
+
+## License
+
+ISC. See [LICENSE](LICENSE). Poppins font files in `public/fonts` are under the SIL Open Font License; see [public/fonts/OFL.txt](public/fonts/OFL.txt) and keep that licence with any redistribution.

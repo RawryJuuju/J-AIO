@@ -21,11 +21,11 @@ This pass covered the requested "learn the latest Ethereum, Ink and Robinhood Ch
 
 ## 2. UI/UX and accessibility changes
 
-Audit evidence: [docs/audit/ui-visual.md](audit/ui-visual.md), [docs/audit/a11y.md](audit/a11y.md), [docs/audit/ux-flows.md](audit/ux-flows.md), [docs/audit/backend-chains.md](audit/backend-chains.md).
+Audit evidence (baseline snapshots taken before the fixes): [docs/audit/baseline/ui-visual.md](audit/baseline/ui-visual.md), [docs/audit/baseline/a11y.md](audit/baseline/a11y.md), [docs/audit/baseline/ux-flows.md](audit/baseline/ux-flows.md), [docs/audit/baseline/backend-chains.md](audit/baseline/backend-chains.md). The post-fix total audit is [docs/audit/2026-12-29-full-audit.md](audit/2026-12-29-full-audit.md).
 
 ### Shell and design system
 
-- Rebuilt `public/index.html` around a local-font shell: local Poppins faces (`public/fonts`, copied from the repo's `src/fonts`), no Google Fonts request, a proper night/light token system, accessible focus rings, skip link and `aria-live` notification region.
+- Rebuilt `public/index.html` around a local-font shell: local Poppins faces (`public/fonts`), no Google Fonts request, a proper night/light token system, accessible focus rings, skip link and `aria-live` notification region.
 - New `public/refresh.css` covers both themes, the lock screen, header, sidebar, cards, forms, tables, toasts, modals and responsive layouts down to 390 px and up to 1440 px.
 - Header theme toggle with persisted `jaio_theme`, live gas chain selector, ETH price and WIB clock.
 - Mobile navigation drawer closes with Escape, the scrim, the X button or a page pick; focus returns to the menu trigger.
@@ -108,5 +108,5 @@ Artifacts, scripts and screenshots used by the QA run live outside the repo unde
 - **Glamsterdam timing and gas numbers** remain subject to the fork actually activating on mainnet. J-AIO does not automatically re-estimate gas after a fork; review estimates then.
 - **Visual debt not fully eliminated.** Utility pages such as Tasks, Proxies and RPC remain sparse at 1440 px; a right-hand live context rail was not added to every page. The focus was removing blocked workflows, overflow, unreadable contrast and broken state.
 - **Legacy modules** (Check Eligible, Inventory/Transfer, PnL page) remain in source but are retired from navigation. The old `gas` page is replaced by the header Gas Calculator modal.
-- **Fonts**: Poppins files are duplicated from the repo's existing `src/fonts` into `public/fonts` so static serving and CSP need no path special-case. Poppins is SIL Open Font License; keep its licence with redistribution.
+- **Fonts**: Poppins files now live once in `public/fonts`, serving both the UI and the `src/pnl_card.py` renderer; the duplicate `src/fonts` copy was removed. Poppins is SIL Open Font License; keep its licence with redistribution.
 - **Backup before upgrades.** The test vault under `data/` is gitignored QA state and must not ship. Starting this working copy on the operator's existing `data/` will migrate sealed settings on first unlock; keep a backup of that directory.

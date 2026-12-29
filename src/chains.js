@@ -100,6 +100,16 @@ function byId(id) {
   return k ? chain(k) : null;
 }
 
-function list() { return Object.keys(all()).map(chain); }
+// Public list responses never include custom RPC URLs (they may embed provider
+// keys). Internal chain()/all()/byId() keep the full list for minting/gas.
+// Custom chain definitions are still stored in data/custom_chains.json.
+function list() {
+  return Object.keys(all()).map((k) => {
+    const c = chain(k);
+    if (!c.custom) return c;
+    const rpcCount = Array.isArray(c.rpcs) ? c.rpcs.length : 0;
+    return { ...c, rpcs: [], rpcCount };
+  });
+}
 
 module.exports = { CHAINS, chain, byId, list, addCustom, removeCustom, all };

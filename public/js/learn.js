@@ -193,7 +193,7 @@ page('learn', {
       $('learnMeta').innerHTML = `<div class="meta-pill">${icon('clock')} Updated <b>${esc(DATA.updatedLong || DATA.updated || '')}</b></div>
         <div class="meta-pill">${icon('learn')} <b>${count}</b> chain briefs</div>
         <div class="meta-pill">${icon('link')} <b>${srcTotal}</b> sources</div>`;
-      $('learnFoot').innerHTML = DATA.disclaimer || '';
+      $('learnFoot').textContent = DATA.disclaimer || '';
       active = DATA.chains && DATA.chains[0] ? DATA.chains[0].key : 'ethereum';
       renderTabs();
       renderChain();

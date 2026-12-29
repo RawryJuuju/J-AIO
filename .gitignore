@@ -1,11 +1,49 @@
-# Never commit secrets or vault artifacts
+# Never commit secrets or vault artifacts.
+# Runtime directories are anchored to the repo root so public/data/ (the
+# Chain Briefs JSON asset) is not accidentally ignored by `data/`.
+/data/
+/data-backup/
+/logs/
 node_modules/
-data/
-data-backup/
-logs/
 *.dat
 *.verify
 *.log
 *.csv
 .env
 .env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local QA, audit dumps and screenshots
+/.jaio-qa/
+/qa/
+/coverage/
+/*.lcov
+/playwright-report/
+/test-results/
+
+# Build / test output
+/dist/
+/build/
+*.tsbuildinfo
+.cache/
+.eslintcache
+__pycache__/
+*.py[cod]
+.tmp/
+*.tmp
+
+# Editor and OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*

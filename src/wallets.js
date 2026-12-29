@@ -184,11 +184,18 @@ function removeWallet(kind, id) {
   return false;
 }
 
+function csvCell(v) {
+  let s = String(v == null ? '' : v);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // neutralise spreadsheet formulas
+  if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
 function exportKeys(kind, ids) {
   const d = load(kind);
   const out = [];
   for (const g of d.groups) for (const w of g.wallets) {
-    if (!ids || ids.includes(w.id)) out.push(`${w.name},${w.address},${w.pk}`);
+    if (!ids || ids.includes(w.id)) out.push([w.name, w.address, w.pk].map(csvCell).join(','));
   }
   return out.join('\n');
 }

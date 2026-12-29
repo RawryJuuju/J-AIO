@@ -2,7 +2,7 @@
 Date: 2026-12-29. Auditor: audit-visual (task-4). Scope: baseline snapshot, all nav/page keys
 except dead `gas` (18 renderable pages + lock screen + modals). Method: seeded sandbox, Playwright
 at 1440x900, 1024, 820, 768, 390, both themes, DOM rect/computed style probes. No app source
-edited. Behaviour findings: `docs/audit/ux-flows.md`; accessibility: `docs/audit/a11y.md`.
+edited. Behaviour findings: `docs/audit/baseline/ux-flows.md`; accessibility: `docs/audit/baseline/a11y.md`.
 
 ## (a) Executive verdict
 "Obsidian" is a competent, calm dark skin with good nav grouping and consistent radius. It is
@@ -239,7 +239,7 @@ no new external dependency.
 
 ## Notes
 - Flow/data bugs (401 session mismatch, Tasks stop-all, modal focus, settings persistence) live
-  in `ux-flows.md`; only visual consequence covered here (VIS-21).
+  in `baseline/ux-flows.md`; only visual consequence covered here (VIS-21).
 - Contrast numbers are token math in `cc.cjs` for translucent surfaces; recompute after token
   edits. In-page probe returned `color(srgb ...)` strings unparsed by the helper.
 - Master advanced during audit (Quick/WAR onboarding, header theme button, modal close, chain
