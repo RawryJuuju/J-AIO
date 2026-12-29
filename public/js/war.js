@@ -9,16 +9,35 @@ page('war', {
       <h2 class="pt">WAR Mint</h2>
       <p class="ps">FCFS battle mode. Fresh calldata, parallel wallets, aggressive gas, continue-on-failure.</p>
 
-      <div class="card">
+      <div class="card quick-detect-card">
         <div class="row">
           <div style="flex:1;min-width:280px">
-            <label class="f">OpenSea link, launchpad link, or contract address</label>
-            <input id="wUrl" class="mono" placeholder="https://opensea.io/collection/… or 0x…" autocomplete="off">
+            <label class="f" for="wUrl">OpenSea link, launchpad link, or contract address</label>
+            <input id="wUrl" class="mono" placeholder="https://opensea.io/collection/… or 0x…" autocomplete="off" spellcheck="false">
           </div>
-          <button class="btn pri" id="wDetect" style="align-self:flex-end">Detect</button>
+          <button class="btn pri" id="wDetect" type="button" style="align-self:flex-end">Detect</button>
         </div>
-        <div id="wStatus"></div>
+        <div id="wStatus" aria-live="polite"></div>
       </div>
+
+      <section class="quick-welcome war-welcome" id="wWelcome" aria-label="WAR Mint getting started">
+        <div class="qw-head">
+          <div>
+            <div class="eyebrow">FCFS BATTLE MODE</div>
+            <h3>For timed drops where seconds decide</h3>
+          </div>
+          <button class="btn sm ghost" id="wQuickLink" type="button">${icon('mint')} Use Quick Mint instead</button>
+        </div>
+        <div class="qw-steps">
+          <div class="qw-step"><span class="qw-n">01</span><div><b>Paste the drop first</b><p>Resolve the contract while you still have time. WAR primes the calldata and keeps it fresh until the gate opens.</p></div></div>
+          <div class="qw-step"><span class="qw-n">02</span><div><b>Fund the firing squad</b><p>Select only wallets with gas. Parallel nonces and aggressive tips are tuned for a short sale window.</p></div></div>
+          <div class="qw-step"><span class="qw-n">03</span><div><b>Fire and watch the log</b><p>Every wallet runs independently with continue-on-failure. Stop only when you see the result you want.</p></div></div>
+        </div>
+        <div class="qw-foot">
+          <span class="qw-label">Built for</span>
+          <span class="qw-chip">Fresh calldata</span><span class="qw-chip">Parallel wallets</span><span class="qw-chip">Aggressive gas</span><span class="qw-chip">Continue on failure</span>
+        </div>
+      </section>
 
       <div class="card" id="wCard" style="display:none">
         <h3>Detected <span class="sub" id="wTag"></span></h3>
@@ -107,6 +126,7 @@ page('war', {
     function apply(r) {
       const st = stages();
       const chainName = (S.chains.find((c) => c.key === r.chain) || {}).name || r.chain || '—';
+      const ww = $('wWelcome'); if (ww) ww.style.display = 'none';
 
       $('wTag').textContent = `${r.platform} · ${chainName}`;
       $('wInfo').innerHTML = `<div class="kv">
@@ -204,6 +224,7 @@ page('war', {
     $('wUrl').addEventListener('paste', () => setTimeout(() => { clearTimeout(dtv); detect(true); }, 30));
     $('wUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(dtv); detect(false); } });
     $('wDetect').onclick = () => { clearTimeout(dtv); detect(false); };
+    const wql = $('wQuickLink'); if (wql) wql.onclick = () => go('quick');
 
     function renderPills() {
       const box = $('wWPills');

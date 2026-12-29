@@ -11,8 +11,8 @@ Single self-hosted service: plain Node.js backend (no framework) + vanilla JS si
 ```
 ┌─────────────────────────────────────────────────┐
 │  Browser (SPA, vanilla JS)                      │
-│  nav: Overview · Minting · NFT · Wallets ·      │
-│       Identity · Infra                          │
+│  nav: Minting · NFT · Wallets · Identity · Research · Infra │
+│  shell: Ctrl+K command palette, light/night theme, mobile drawer
 └───────────────┬─────────────────────────────────┘
                 │ JSON API + session capability token
 ┌───────────────┴─────────────────────────────────┐
@@ -39,66 +39,70 @@ Single self-hosted service: plain Node.js backend (no framework) + vanilla JS si
 | Master password | Never stored — derived at runtime; vault files `0600`, dir `0700` |
 | Session auth | Random 32-byte `base64url` capability token per session, constant-time comparison, invalidated on lock / idle timeout / shutdown |
 | API surface | All mutating routes require the session token; vault-locked state returns `423` for everything except open routes (`state`, `unlock`, `chains`, `capture`) |
+| API surface | Every API route requires the per-tab session token except `state`, `unlock`, `chains`, `capture`, `lock` and `fx`. Vault-locked state returns `423` for all other routes. SSE `/api/events` validates the token before opening the stream. |
 | Network | Binds to `127.0.0.1` only — not exposed through reverse proxies |
-| Key handling | Private keys leave the vault only to sign locally at execution time; generated keys are shown **once** in a one-time export modal |
+| Key handling | Private keys leave the vault only to sign locally at execution time; generated keys are shown **once** in a non-dismissible export dialog with copy/download controls |
+| Secret storage | Discord webhook URLs and private RPC URLs are sealed in the encrypted settings store, never returned by `/api/state`, and redacted from exports and audit views |
+| Outbound fetches | `/api/img` resolves DNS and blocks loopback, private and link-local addresses on every redirect; `/api/webhook/test` and webhook settings accept Discord webhook URLs only |
+| Browser policy | CSP allows scripts, styles, fonts and connections from self only; no Google Fonts or third-party CDN requests |
 | Reads | Optional "public RPC only" mode so read calls never burn paid API quota |
 
 ---
 
 ## UI Modules
 
-### Overview
-
-| Page | Description |
-|---|---|
-| **Home** | Dashboard: portfolio overview, ETH/BTC ticker, recent activity feed |
+The shell has **six navigation groups**, a `Ctrl+K` / `Cmd+K` command palette, a persisted light/night theme (header icon or Settings), and a mobile drawer that closes with Escape, the scrim, or a nav pick. All pages share inline loading/empty states, accessible toasts, and modal focus trapping.
 
 ### Minting
 
 | Page | Description |
 |---|---|
-| **EVM Mint** | Full multi-wallet mint engine (see [Mint engine](#mint-engine) below) |
-| **Quick Mint** | Streamlined single-collection mint flow with minimal configuration |
-| **Check Eligible** | Batch eligibility checks for OpenSea drops / Scatter collections |
-| **Tasks** | Task manager: queued and scheduled automation runs |
+| **Quick Mint** | Paste an OpenSea / launchpad link or contract. Detects the collection and chain, then walks through paste → wallets → review. Includes live wallet/group context and Chain Briefs entry points |
+| **EVM Mint** | Full multi-wallet mint engine (see [Mint engine](#mint-engine) below) with presets, FCFS, simulate, armed mint and sticky execution bar |
+| **WAR Mint** | First-come-first-served batch mint workspace for drops without a standard API |
+| **Tasks** | Live task manager for active mints, snipers and automation runs. Stop one run or all runs; the header **Stop All** and Tasks button share one gated server route |
 
 ### NFT
 
 | Page | Description |
 |---|---|
-| **Collection Manager** | Holdings per collection, PnL report generation, **PnL card PNG generator** (800×420, custom background/logo with automatic 16:9 center-crop, dark/light themes) |
-| **Inventory & Transfer** | Token inventory across wallets; single & batch transfers, disperse and consolidate modes |
-| **WL Checker** | Batch allowlist eligibility checking against a drop link: per-wallet live status (`Queued → Checking → Eligible / Not eligible / Error`), phase matrix, stop control, CSV export |
+| **Collection Manager** | Collection holdings, PnL report generation and the PnL card PNG generator (800×420, 16:9 crop, dark/light themes) |
 | **NFT Sniper** | Watches collections for phase opens / supply changes; alerts and optional automated execution |
-| **Floor War & Offers** | Floor monitoring, batch listing, offer preview/accept, sweep, approvals |
-| **Projects** | Saved project & phase configurations (per-collection mint presets) |
+| **WL Checker** | Batch allowlist eligibility checking: per-wallet live status, phase matrix, stop control, CSV export |
+| **Projects** | Saved whitelist projects and phases. Includes manual add, phase wallet review and per-row actions |
+| **Auto Accept Offer** | Collection offer scanner with armed watchers and price thresholds |
 
 ### Wallets
 
 | Page | Description |
 |---|---|
-| **Wallets** | Vault management: generate, import, export, rename, bulk rename, groups, balance refresh (EVM, Solana, Bitcoin keys) |
-| **Delegation Scan** | Scans all wallets for active token approvals/delegations; one-click revoke |
+| **Wallets** | Vault management: generate, import, export, rename, bulk rename, groups, balance refresh (EVM, Solana, Bitcoin keys). Group cards separate **selection** from **rename/delete** controls |
+| **Delegation Scan** | Scans wallets for active EIP-7702 delegations and token approvals; one-click revoke |
 
 ### Identity
 
 | Page | Description |
 |---|---|
-| **Accounts** | X/Twitter account pool: add/remove, groups, proxy assignment, bulk connect/disconnect, connectivity tests |
-| **X Engagement** | Engagement task execution (follow/like/reply flows) for raffle-style whitelists |
-| **Form Submit** | Generic templated form-submission engine with saved templates and run history |
+| **Accounts** | X/Twitter account pool: groups, proxies, connect/disconnect and connectivity tests |
+| **X Engagement** | Engagement task execution (follow, like, retweet, reply, quote, tweet) across accounts |
+
+### Research
+
+| Page | Description |
+|---|---|
+| **Chain Briefs** | Dated research desk for Ethereum, Ink and Robinhood Chain. Each brief has an operator take, live gas strip, network snapshot, watch list, sources and a one-click "Open EVM Mint on this chain" action. Content ships in `public/data/chain-briefs.json`; the readable copy is [docs/CHAIN-BRIEF-2026-12.md](docs/CHAIN-BRIEF-2026-12.md) |
 
 ### Infra
 
 | Page | Description |
 |---|---|
-| **RPC Endpoints** | RPC registry per chain: add, group, probe latency, seed defaults |
 | **Proxies** | Proxy pool management: add, group, probe |
-| **Chains** | Chain registry (Robinhood 4663, ETH, Base, Arbitrum, Polygon, ...), custom chains, private RPC overrides |
-| **BTC Transfer** | Bitcoin transfers with fee estimation |
-| **Gas Calculator** | EIP-1559 gas math helpers |
-| **Settings** | Behaviour toggles (e.g. public-RPC-only reads), key management |
+| **RPC Endpoints** | RPC registry per chain: add, group, probe latency, seed public defaults. Private URLs are fetched only for the authenticated edit dialog |
+| **Chains** | Chain registry (Ethereum, Ink, Robinhood, Base, Arbitrum, ...), custom EVM networks and private RPC overrides |
+| **Settings** | Theme, ETH/USD and gas preferences, webhook, proxy test URL, idle auto-lock, key status and local lock. Numeric fields validate on client and server |
 | **Logs** | Live log viewer (mint runs, WL checks, NFT ops, security, audit) |
+
+Gas Calculator opens from the header. Legacy Check Eligible, Inventory/Transfer and PnL page modules remain in source for compatibility but are retired from navigation; unknown or legacy hashes fall back to Quick Mint.
 
 ---
 
@@ -120,7 +124,14 @@ The EVM mint pipeline (`src/mint.js` + `src/launchpads.js`):
 5. **Gas presets** — `ultra / low / normal / fast` (base-fee multiples + priority tiers)
 6. **Live progress** — per-wallet status streamed to the UI (`/api/mint/events`)
 
-Supporting modules: `src/abi.js` (ABI resolution: Etherscan/Blockscout/Sourcify + selector fallback), `src/chains.js` (chain registry), `src/rpc.js` (RPC groups + failover), `src/eligibility.js` (allowlist/drop eligibility).
+Supporting modules: `src/abi.js` (ABI resolution: Etherscan V2 when a key is set, then Sourcify v2, plus selector fallback), `src/chains.js` (chain registry), `src/rpc.js` (bounded-concurrency probes, ordered failover, race reads and a broadcast guard), `src/fxrate.js` (ETH/USD and USD/IDR fallback chain), `src/eligibility.js` (allowlist/drop eligibility).
+
+### Chain and RPC defaults
+
+- Built-in public RPC lists cover Ethereum, Ink and Robinhood Chain (plus Arc and other EVM networks). `JAIO_RPC_ETHEREUM`, `JAIO_RPC_INK`, `JAIO_RPC_ROBINHOOD` and `JAIO_RPC_ARC` prepend extra URLs; comma-separated values are supported.
+- No provider API keys are hardcoded. Env or Settings keys are only used to query the provider when supplied by the operator.
+- Gas and FX reads fail over across independent sources: Coinbase, CoinGecko, Binance, open.er-api, Frankfurter and exchangerate-api. A stale last-good value is kept instead of returning `null` after a transient outage.
+- Research snapshots and source lists live under [docs/research/](docs/research/); implementation and security notes are in [docs/research/backend-fixes.md](docs/research/backend-fixes.md).
 
 ---
 
@@ -147,11 +158,17 @@ src/                 backend modules
   btc.js / fxrate.js   BTC transfer + FX rates
   keys.js / abi.js     key probing + ABI resolution
   notify.js / activity.js  notifications + audit trail
-public/              frontend (vanilla JS SPA, Poppins, light-blue theme)
+public/              frontend (vanilla JS SPA)
+  refresh.css        local Poppins faces, night/light tokens, shell, responsive layouts
+  js/shell.js        theme, mobile drawer, Ctrl+K command palette, shortcuts
+  js/learn.js        Chain Briefs renderer (reads data/chain-briefs.json)
+  data/chain-briefs.json  dated Ethereum, Ink and Robinhood briefs
+  fonts/             self-hosted Poppins TTF files, no external font requests
+  js/                page modules, shared UI (core.js) and boot/router (boot.js)
 contracts/           Solidity utilities (BatchNftSender)
 scripts/             build helpers (batch sender artifact)
 capture/             browser extension for on-chain capture flows
-docs/                reverse-engineering notes
+docs/                research briefs, Chain Briefs article, audits and release notes
 ```
 
 ---

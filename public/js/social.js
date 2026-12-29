@@ -6,10 +6,10 @@ page('xmod', {
     el.innerHTML = `
       <h2 class="pt">X Engagement</h2>
       <p class="ps">Batch follow, like, retweet, reply, quote, tweet across accounts.</p>
-      <div class="row" style="gap:var(--s4)">
-        <div style="flex:0 0 280px;display:flex;flex-direction:column;gap:var(--s3)">
+      <div class="x-layout">
+        <div class="x-side">
           <div class="card" style="flex:none">
-            <label class="f">Action</label>
+            <label class="f" for="xAct">Action</label>
             <select id="xAct" style="width:100%">
               <option value="follow">Follow</option><option value="unfollow">Unfollow</option>
               <option value="like">Like</option><option value="retweet">Retweet</option>
@@ -31,16 +31,16 @@ page('xmod', {
             </div>
           </div>
         </div>
-        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--s3)">
-          <div class="card" style="flex:1;display:flex;flex-direction:column;min-height:0">
-            <label class="f">Account group</label><select id="xG" style="width:100%"></select>
-            <div class="accpick" id="xAccPanel" style="display:none;margin-top:var(--s2);flex:1;display:flex;flex-direction:column;min-height:0">
+        <div class="x-main">
+          <div class="card" style="flex:none">
+            <label class="f" for="xG">Account group</label><select id="xG" style="width:100%"></select>
+            <div class="accpick" id="xAccPanel" style="display:none;margin-top:var(--s2)">
               <div class="accpick-head">
                 <label class="chk"><input type="checkbox" id="xSelAll" checked> Select all</label>
                 <span class="accpick-count" id="xSelCount"></span>
               </div>
-              <div class="accpick-search"><input type="text" id="xAccSearch" placeholder="Search accounts..."></div>
-              <div class="accpick-list" id="xAccList" style="flex:1;max-height:none"></div>
+              <div class="accpick-search"><input type="text" id="xAccSearch" placeholder="Search accounts..." aria-label="Search accounts"></div>
+              <div class="accpick-list" id="xAccList"></div>
             </div>
           </div>
           <div class="card"><h3>Live <span class="sub" id="xTag"></span></h3>

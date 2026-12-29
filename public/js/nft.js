@@ -191,7 +191,7 @@ page('autoaccept', {
 
       <div id="aaHead"></div>
 
-      <div class="card"><h3><label class="chk" id="aaAllWrap" style="display:none"><input type="checkbox" id="aaAll"> Select all</label>
+      <div class="card"><h3><span class="sr">Collection actions</span><label class="chk" id="aaAllWrap" style="display:none"><input type="checkbox" id="aaAll"> Select all</label>
         <span id="aaQuick" style="display:none;margin-left:10px" class="row">
           ${[10, 20, 30, 40, 50].map((n) => `<button class="btn xs" data-q="${n}">${n}</button>`).join('')}
         </span>

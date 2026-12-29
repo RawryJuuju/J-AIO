@@ -770,7 +770,11 @@ page('nftview', {
           for (const to of tos) for (let k = 0; k < qty && i < rows.length; k++, i++) jobs.push({ n: rows[i], to });
           if (jobs.length < rows.length) return warn('Not enough destination capacity', `${jobs.length}/${rows.length} NFTs assigned`);
         }
-        if (!confirm(`Send ${jobs.length} NFT(s) using ${$('ctGas').value.toUpperCase()} gas? This broadcasts real on-chain transactions.`)) return;
+        const preview = jobs.slice(0, 8).map((j) => `#${j.n.tokenId} -> ${short(j.to, 8)}`).join('\n') + (jobs.length > 8 ? `\n... and ${jobs.length - 8} more` : '');
+        const confirmed = await appConfirm('Broadcast NFT transfers?',
+          `<p><b>${jobs.length}</b> NFT(s) from <b>${esc(data.name || data.address || 'this collection')}</b> using <b>${esc($('ctGas').value.toUpperCase())}</b> gas.</p><pre class="cf-pre">${esc(preview)}</pre><p>This sends real on-chain transactions and cannot be undone once broadcast.</p>`,
+          'Broadcast transfers', { tone: 'danger' });
+        if (!confirmed) return;
         const speed = $('ctGas').value;
         let totalDone = 0;
         let queue = jobs;

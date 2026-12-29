@@ -9,16 +9,36 @@ page('quick', {
       <h2 class="pt">Quick Mint</h2>
       <p class="ps">Paste a link or contract address. Everything else is detected for you.</p>
 
-      <div class="card">
+      <div class="card quick-detect-card">
         <div class="row">
           <div style="flex:1;min-width:280px">
-            <label class="f">OpenSea link, launchpad link, or contract address</label>
-            <input id="qUrl" class="mono" placeholder="https://opensea.io/collection/… or 0x…" autocomplete="off">
+            <label class="f" for="qUrl">OpenSea link, launchpad link, or contract address</label>
+            <input id="qUrl" class="mono" placeholder="https://opensea.io/collection/… or 0x…" autocomplete="off" spellcheck="false">
           </div>
-          <button class="btn pri" id="qDetect" style="align-self:flex-end">Detect</button>
+          <button class="btn pri" id="qDetect" type="button" style="align-self:flex-end">Detect</button>
         </div>
-        <div id="qStatus"></div>
+        <div id="qStatus" aria-live="polite"></div>
       </div>
+
+      <section class="quick-welcome" id="qWelcome" aria-label="Quick Mint getting started">
+        <div class="qw-head">
+          <div>
+            <div class="eyebrow">START HERE</div>
+            <h3>From link to mint in three moves</h3>
+          </div>
+          <button class="btn sm ghost" id="qwLearn" type="button">${icon('learn')} Chain briefs</button>
+        </div>
+        <div class="qw-steps">
+          <div class="qw-step"><span class="qw-n">01</span><div><b>Paste the drop</b><p>OpenSea, launchpad link, or a raw 0x contract. J-AIO resolves the chain, phases and mint method for you.</p></div></div>
+          <div class="qw-step"><span class="qw-n">02</span><div><b>Choose wallets</b><p>Pick a group or single wallets. Price, per-wallet caps and the live gas estimate are filled in from the drop.</p></div></div>
+          <div class="qw-step"><span class="qw-n">03</span><div><b>Review and mint</b><p>Confirm the collection, total value and gas. Pre-flight simulation runs per wallet before anything is broadcast.</p></div></div>
+        </div>
+        <div class="qw-context" id="qwContext"></div>
+        <div class="qw-foot">
+          <span class="qw-label">Detects</span>
+          <span class="qw-chip">SeaDrop</span><span class="qw-chip">Manifold</span><span class="qw-chip">Scatter</span><span class="qw-chip">Transient</span><span class="qw-chip">Custom ABI</span>
+        </div>
+      </section>
 
       <div class="card" id="qCard" style="display:none">
         <h3>Detected <span class="sub" id="qTag"></span></h3>
@@ -107,6 +127,7 @@ page('quick', {
     function apply(r) {
       const st = stages();
       const chainName = (S.chains.find((c) => c.key === r.chain) || {}).name || r.chain || '—';
+      const welcome = $('qWelcome'); if (welcome) welcome.style.display = 'none';
 
       $('qTag').textContent = `${r.platform} · ${chainName}`;
       $('qInfo').innerHTML = `<div class="kv">
@@ -218,6 +239,19 @@ page('quick', {
       box.appendChild(walletTree(QSEL, { wallets: all, groups: S.wgroups.evm, onChange: syncBtns }));
       syncBtns();
     }
+    function renderWelcomeContext() {
+      const wc = $('qwContext'); if (!wc) return;
+      const ws = S.wallets.evm || [];
+      const gs = S.wgroups.evm || [];
+      const ident = (S.accounts || []).length;
+      wc.innerHTML = `<div class="qw-stat"><span>EVM wallets</span><b>${ws.length}</b><small>${gs.length} group${gs.length === 1 ? '' : 's'} ready</small></div>
+        <div class="qw-stat"><span>Identity accounts</span><b>${ident}</b><small>X / Discord pool</small></div>
+        <div class="qw-stat"><span>Focus chains</span><b>3</b><small>Ethereum · Ink · Robinhood</small></div>
+        ${ws.length ? '' : '<button class="btn sm pri" type="button" onclick="go(\'wallets\')">Add your first wallets</button>'}`;
+    }
+    const qwLearn = $('qwLearn');
+    if (qwLearn) qwLearn.onclick = () => go('learn');
+    renderWelcomeContext();
     function syncBtns() {
       const n = QSEL.size;
       $('qWCount').textContent = `${n} selected`;

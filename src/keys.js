@@ -56,7 +56,8 @@ const PROBES = {
     headers: { 'X-API-KEY': k, Accept: 'application/json' },
   }),
   etherscanKey: (k) => ({
-    url: `https://api.etherscan.io/api?module=stats&action=ethprice&apikey=${encodeURIComponent(k)}`,
+    // Etherscan V2 requires chainid; V1 is retired (returns status 0 / deprecated notice).
+    url: `https://api.etherscan.io/v2/api?chainid=1&module=stats&action=ethprice&apikey=${encodeURIComponent(k)}`,
   }),
   heliusKey: (k) => ({
     url: `https://mainnet.helius-rpc.com/?api-key=${encodeURIComponent(k)}`,
@@ -91,15 +92,38 @@ async function probeOne(field, key) {
     if (r.status === 401 || r.status === 403) return { key: mask(key), state: 'bad', ms, note: `auth ${r.status}` };
     if (r.status === 429) return { key: mask(key), state: 'limited', ms, note: 'rate limited' };
     if (!r.ok) return { key: mask(key), state: 'bad', ms, note: `HTTP ${r.status}` };
+    let j = null;
+    try { j = JSON.parse(body); } catch { /* non-JSON body */ }
+
+    // Etherscan V2: { status: "1", message: "OK", result: { ethusd, ethbtc, ... } }
+    // Bad key / plan / query errors: status "0", message "NOTOK", result "<reason>".
+    if (field === 'etherscanKey' && j && typeof j === 'object') {
+      const res = j.result;
+      if (j.status === '1' && j.message === 'OK' && res && typeof res === 'object' && Number(res.ethusd) > 0) {
+        return { key: mask(key), state: ms < 600 ? 'good' : 'slow', ms, note: null };
+      }
+      if (j.status === '0' || j.message === 'NOTOK') {
+        const reason = (typeof res === 'string' ? res : (res?.message || JSON.stringify(res || ''))).slice(0, 120);
+        if (/rate limit|too many requests|max(imum)? calls/i.test(reason)) return { key: mask(key), state: 'limited', ms, note: 'rate limited' };
+        if (/invalid api key|missing api key|api_key_invalid|unauthori[sz]ed|forbidden/i.test(reason)) return { key: mask(key), state: 'bad', ms, note: 'invalid API key' };
+        if (/chain.*not support|plan/i.test(reason)) return { key: mask(key), state: 'bad', ms, note: reason.slice(0, 80) };
+        return { key: mask(key), state: 'bad', ms, note: reason.slice(0, 80) || 'etherscan error' };
+      }
+      return { key: mask(key), state: 'unknown', ms, note: 'unexpected etherscan response' };
+    }
+
     if (/"status"\s*:\s*"0"/.test(body) && /Invalid API Key/i.test(body)) {
       return { key: mask(key), state: 'bad', ms, note: 'invalid API key' };
     }
     if (/"error"\s*:\s*\{/.test(body) && !/"result"/.test(body)) {
-      return { key: mask(key), state: 'bad', ms, note: 'rpc error' };
+      const msg = j && j.error && typeof j.error === 'object' ? String(j.error.message || j.error.code || '') : '';
+      const state = /rate limit|too many/i.test(msg) ? 'limited' : 'bad';
+      return { key: mask(key), state, ms, note: state === 'limited' ? 'rate limited' : 'rpc error' };
     }
     return { key: mask(key), state: ms < 600 ? 'good' : 'slow', ms, note: null };
   } catch (e) {
-    return { key: mask(key), state: 'dead', ms: Date.now() - t0, note: String(e.message).slice(0, 80) };
+    const cause = e?.cause?.code || e?.cause?.message || '';
+    return { key: mask(key), state: 'dead', ms: Date.now() - t0, note: `${String(e.message).slice(0, 60)}${cause ? ' (' + String(cause).slice(0, 30) + ')' : ''}`.slice(0, 100) };
   }
 }
 

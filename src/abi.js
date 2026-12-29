@@ -16,34 +16,67 @@ function cacheSet(chainKey, addr, val) {
   store.writePlain(CACHE, c);
 }
 
+// Sourcify v2 returns { abi, metadata, ... } where `abi` may be a JSON string
+// or an array; `metadata` (when requested) is an object or JSON string with
+// settings.compilationTarget mapping "<file>" -> "<ContractName>".
+function sourcifyAbi(j) {
+  let abi = j && j.abi;
+  if (typeof abi === 'string') {
+    try { abi = JSON.parse(abi); } catch { abi = null; }
+  }
+  if (!Array.isArray(abi) || !abi.length) throw new Error('sourcify: no abi');
+  let meta = j.metadata;
+  if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch { meta = null; } }
+  let name = j.name || j.contractName || null;
+  if (!name && meta && typeof meta === 'object') {
+    const t = (meta.settings && meta.settings.compilationTarget) || meta.compilationTarget;
+    if (t && typeof t === 'object') name = Object.values(t).filter((v) => typeof v === 'string')[0] || null;
+    if (!name && Array.isArray(meta.output?.abi)) {
+      const tgt = Object.keys(meta.sources || {})[0];
+      if (tgt) name = tgt.split('/').pop().replace(/\.[^.]+$/, '') || null;
+    }
+  }
+  return { abi, name };
+}
+
 async function fetchAbi(chainKey, address) {
   const cached = cacheGet(chainKey, address);
   if (cached) return cached;
   const c = chainsMod.chain(chainKey);
   const settings = store.readSettings();
+  let checksummed;
+  try { checksummed = ethers.getAddress(address); } catch { throw new Error('invalid address'); }
   const { fetch } = require('undici');
   const attempts = [];
 
   if (settings.etherscanKey) {
     attempts.push(async () => {
-      const u = `https://api.etherscan.io/v2/api?chainid=${c.id}&module=contract&action=getsourcecode&address=${address}&apikey=${settings.etherscanKey}`;
+      const u = `https://api.etherscan.io/v2/api?chainid=${c.id}&module=contract&action=getsourcecode&address=${checksummed}&apikey=${encodeURIComponent(settings.etherscanKey)}`;
       const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error(`etherscan HTTP ${r.status}`);
       const j = await r.json();
-      if (j.status !== '1' || !j.result?.[0]) throw new Error(j.result || 'not verified');
+      if (j.status !== '1' || !j.result?.[0]) {
+        const msg = typeof j.result === 'string' ? j.result : (j.message || 'not verified');
+        throw new Error(String(msg).slice(0, 100));
+      }
       const row = j.result[0];
       if (!row.ABI || row.ABI === 'Contract source code not verified') throw new Error('not verified');
+      let abi;
+      try { abi = JSON.parse(row.ABI); } catch { throw new Error('etherscan: bad ABI JSON'); }
+      if (!Array.isArray(abi) || !abi.length) throw new Error('etherscan: no abi');
       return {
-        abi: JSON.parse(row.ABI), name: row.ContractName || null,
+        abi, name: row.ContractName || null,
         proxy: row.Proxy === '1' ? row.Implementation : null, source: 'etherscan',
       };
     });
   }
   attempts.push(async () => {
-    const u = `https://repo.sourcify.dev/contracts/full_match/${c.id}/${ethers.getAddress(address)}/metadata.json`;
+    const u = `https://sourcify.dev/server/v2/contract/${c.id}/${checksummed}?fields=abi,metadata`;
     const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
     if (!r.ok) throw new Error(`sourcify ${r.status}`);
     const j = await r.json();
-    return { abi: j.output.abi, name: Object.values(j.settings?.compilationTarget || {})[0] || null, proxy: null, source: 'sourcify' };
+    const { abi, name } = sourcifyAbi(j);
+    return { abi, name, proxy: null, source: 'sourcify' };
   });
 
   let lastErr;
@@ -304,4 +337,4 @@ function encodeCall(abi, funcSig, params, ctx) {
   return iface.encodeFunctionData(frag, args);
 }
 
-module.exports = { fetchAbi, resolveAbi, detectProxy, writeFunctions, probeContract, encodeCall, resolveParam, cacheGet, cacheSet, dedupeAbi, probeMintCandidates, suggestMintMethod };
+module.exports = { fetchAbi, resolveAbi, detectProxy, writeFunctions, probeContract, encodeCall, resolveParam, cacheGet, cacheSet, dedupeAbi, probeMintCandidates, suggestMintMethod, sourcifyAbi };

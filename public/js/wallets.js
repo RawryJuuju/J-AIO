@@ -33,10 +33,10 @@ page('wallets', {
     el.innerHTML = `
       <h2 class="pt">Wallets & Fund Manager</h2>
       <p class="ps">Keys are encrypted at rest with your master password. Never leave this machine.</p>
-      <div class="tabs" id="wTabs">
-        <button data-k="evm" class="on">EVM</button>
-        <button data-k="sol">Solana</button>
-        <button data-k="btc">Bitcoin</button>
+      <div class="tabs" id="wTabs" role="tablist" aria-label="Wallet chain">
+        <button type="button" role="tab" data-k="evm" class="on" aria-selected="true">EVM</button>
+        <button type="button" role="tab" data-k="sol" aria-selected="false">Solana</button>
+        <button type="button" role="tab" data-k="btc" aria-selected="false">Bitcoin</button>
       </div>
 
       <div class="gcards" id="wCards"></div>
@@ -48,8 +48,8 @@ page('wallets', {
           <span class="cnt" id="wCtxCount"></span>
         </div>
         <div class="sp"></div>
-        <div class="wsearch">${icon('search')}<input id="wQ" placeholder="Search name or address" autocomplete="off"></div>
-        <select id="wChain" title="Chain">${chainOpts('ethereum')}</select>
+        <div class="wsearch">${icon('search')}<input id="wQ" placeholder="Search name or address" autocomplete="off" aria-label="Search wallets by name or address"></div>
+        <select id="wChain" title="Chain" aria-label="Balance chain">${chainOpts('ethereum')}</select>
         <button class="btn ico" id="wTools" title="Wallet tools" aria-label="Wallet tools">${icon('tools')}</button>
         <button class="btn" id="wFunds">${icon('funds')} Manage Funds</button>
         <button class="btn pri" id="wAdd" title="Add wallets">${icon('plus')} Add</button>
@@ -70,13 +70,17 @@ page('wallets', {
           <button class="btn warnb" id="wCopyKeys">${icon('key')} Copy Private Keys</button>
           <button class="btn" id="wExp">${icon('submit')} Export CSV</button>
           <button class="btn danger" id="wDel">${icon('trash')} Delete</button>
-          <button class="iact x" id="wSelClear" title="Clear selection">${icon('close')}</button>
+          <button class="iact x" id="wSelClear" title="Clear selection" aria-label="Clear selection">${icon('close')}</button>
         </div>
       </div>`;
 
     qa('#wTabs button').forEach((b) => {
       b.onclick = () => {
-        qa('#wTabs button').forEach((x) => x.classList.toggle('on', x === b));
+        qa('#wTabs button').forEach((x) => {
+          const on = x === b;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-selected', String(on));
+        });
         WK = b.dataset.k; WSEL.clear(); WG = ''; WQ = ''; $('wQ').value = '';
         $('wChain').style.display = WK === 'evm' ? '' : 'none';
         gate('wFunds', WK !== 'btc', 'Fund tools are EVM / Solana only');
@@ -90,29 +94,33 @@ page('wallets', {
       const all = wlist().length;
       const card = (id, name, count) => {
         const t = groupTotal(id);
-        return `<div class="gcard${WG === id ? ' on' : ''}" data-g="${esc(id)}" tabindex="0" role="button" aria-pressed="${WG === id}">
-          <div class="gn">${esc(name)}</div>
-          <div class="gm">${icon('eth')}<b>${t == null ? '—' : fx(t, 4)}</b> ${esc(wsym())}
-            <span class="sep">·</span><b>${count}</b> ${count === 1 ? 'Wallet' : 'Wallets'}</div>
+        return `<div class="gcard${WG === id ? ' on' : ''}" data-g="${esc(id)}">
+          <button type="button" class="gsel" data-gpick="${esc(id)}" aria-pressed="${WG === id}">
+            <span class="gn">${esc(name)}</span>
+            <span class="gm">${icon('eth')}<b>${t == null ? '—' : fx(t, 4)}</b> ${esc(wsym())}
+              <span class="sep">·</span><b>${count}</b> ${count === 1 ? 'Wallet' : 'Wallets'}</span>
+          </button>
           ${id ? `<div class="ga">
-            <button data-act="gren" data-g="${esc(id)}" title="Rename group" aria-label="Rename group">${icon('edit')}</button>
-            <button class="d" data-act="gdel" data-g="${esc(id)}" title="Delete group" aria-label="Delete group">${icon('trash')}</button>
+            <button type="button" data-act="gren" data-g="${esc(id)}" title="Rename group" aria-label="Rename ${esc(name)}">${icon('edit')}</button>
+            <button type="button" class="d" data-act="gdel" data-g="${esc(id)}" title="Delete group" aria-label="Delete ${esc(name)}">${icon('trash')}</button>
           </div>` : ''}
         </div>`;
       };
       $('wCards').innerHTML = card('', 'All wallets', all)
         + gs.map((g) => card(g.id, g.name, g.count)).join('')
-        + `<div class="gcard add" id="wNewGrp" tabindex="0" role="button">${icon('plus')} New Group</div>`;
+        + `<button type="button" class="gcard add" id="wNewGrp">${icon('plus')} New Group</button>`;
 
       qa('#wCards .gcard').forEach((c) => {
-        if (c.id === 'wNewGrp') { c.onclick = newGroup; c.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); newGroup(); } }; return; }
+        if (c.id === 'wNewGrp') { c.onclick = newGroup; return; }
         const pick = () => { WG = c.dataset.g; renderCards(); renderTable(); };
+        const gsel = c.querySelector('.gsel');
+        if (gsel) gsel.onclick = pick;
         c.onclick = (e) => {
           const a = e.target.closest('[data-act]');
-          if (a) { e.stopPropagation(); return a.dataset.act === 'gren' ? renameGroup(a.dataset.g) : delGroup(a.dataset.g); }
-          pick();
+          if (!a) return;
+          e.stopPropagation();
+          return a.dataset.act === 'gren' ? renameGroup(a.dataset.g) : delGroup(a.dataset.g);
         };
-        c.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
       });
     }
 
@@ -276,14 +284,15 @@ page('wallets', {
 
     async function showGeneratedKeys(rows) {
       const list = Array.isArray(rows) ? rows : [];
-      const csv = list.map((w) => `${w.name},${w.address},${w.pk}`).join('\\n');
+      const NL = String.fromCharCode(10);
+      const csv = list.map((w) => `${w.name},${w.address},${w.pk}`).join(NL);
       modal(`<h3>Save private keys now</h3>
-        <div class="warnbox"><b>Shown once only.</b> Save this file or copy keys now. After closing, J-AIO will not show these private keys again.</div>
+        <div class="warnbox"><b>Shown once only.</b> Save this file or copy keys now. After closing, J-AIO will not show these private keys again. This dialog cannot be dismissed by clicking outside or pressing Escape.</div>
         <div class="keyonce"><div class="sm mut">${list.length} wallet(s) generated</div>${list.map((w) => `<div class="keyrow"><b>${esc(w.name)}</b><code>${esc(w.pk)}</code></div>`).join('')}</div>
-        <div class="acts"><button class="btn" id="gkCopy">Copy CSV</button><button class="btn" id="gkSave">Save CSV</button><button class="btn pri" id="gkDone">I saved it</button></div>`);
-      $('gkCopy').onclick = async () => { await navigator.clipboard.writeText(csv); ok('Copied', 'Private keys copied. Clear clipboard after use.'); };
-      $('gkSave').onclick = () => { dl(`jaio-${WK}-generated-${Date.now()}.csv`, `name,address,private_key\\n${csv}\\n`); ok('Saved', 'Delete downloaded file after backup.'); };
-      $('gkDone').onclick = () => { closeModal(); ok('Generated', `${list.length} wallets`); };
+        <div class="acts"><button class="btn" id="gkCopy" type="button">Copy CSV</button><button class="btn" id="gkSave" type="button">Save CSV</button><button class="btn pri" id="gkDone" type="button">I saved it</button></div>`, false, { dismissible: false });
+      $('gkCopy').onclick = async () => { await copy(csv); };
+      $('gkSave').onclick = () => { dl(`jaio-${WK}-generated-${Date.now()}.csv`, 'name,address,private_key' + NL + csv + NL); ok('Saved', 'Delete downloaded file after backup.'); };
+      $('gkDone').onclick = () => { closeModal(true); ok('Generated', `${list.length} wallets`); };
     }
 
     function impModal() {
@@ -622,7 +631,11 @@ function disperseModal() {
         targets.forEach((t) => { if (!isFinite(+t.amount) || +t.amount <= 0) throw new Error('amount must be > 0'); });
       }
       const summary = targets.map((t) => `${t.address} = ${randomMin != null ? randomMin + '–' + randomMax : amountMode === 'max' ? 'max' : t.amount}`).join('\n');
-      if (!confirm(`Confirm EXACT recipients (${targets.length}) and amount:\n\n${summary}`)) throw new Error('cancelled');
+      const srcW = (S.wallets[WK] || []).find((w) => w.id === $('dsFrom').value);
+      const confirmed = await appConfirm('Broadcast disperse transactions?',
+        `<p>Sending from <b>${esc(srcW ? (srcW.name || short(srcW.address, 6)) : 'selected source')}</b> to <b>${targets.length}</b> recipient(s).</p><pre class="cf-pre">${esc(summary)}</pre><p>Transactions already broadcast cannot be recalled. Verify every address and amount before continuing.</p>`,
+        'Broadcast disperse', { tone: 'danger' });
+      if (!confirmed) { b.disabled = false; b.textContent = 'Disperse'; return; }
       const r = await api('/wallets/disperse', {
         kind: WK, chain: $('dsChain') ? $('dsChain').value : undefined,
         sourceId: $('dsFrom').value, targets,

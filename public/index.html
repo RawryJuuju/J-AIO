@@ -1,77 +1,184 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="night">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>JuujuTools</title>
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="J-AIO is a local, self-hosted NFT execution desk for multi-wallet minting on Ethereum, Ink and Robinhood Chain.">
+<title>J-AIO | Local NFT command center</title>
 <script>
-/* theme bootstrap: apply the saved theme before first paint to avoid a flash */
+/* Apply the saved theme before first paint to avoid a flash. */
 try {
   var __t = localStorage.getItem('jaio_theme');
   if (__t === 'light' || __t === 'night') document.documentElement.setAttribute('data-theme', __t);
 } catch (e) {}
 </script>
 <link rel="icon" type="image/webp" href="logo.webp">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/Poppins-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="fonts/Poppins-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="refresh.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to main content</a>
 
+<!-- ============================== LOCK ============================== -->
 <div id="lock">
-  <div class="box">
-    <div class="mark" aria-hidden="true">
-      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>
+  <div class="lock-aura" aria-hidden="true"></div>
+  <div class="lock-grid" aria-hidden="true"></div>
+
+  <div class="lock-top">
+    <div class="lock-brand">
+      <img src="logo.webp" alt="" width="28" height="28">
+      <span>J<span>-AIO</span></span>
+      <em>LOCAL EXECUTION DESK</em>
     </div>
-    <h1>J<span>-AIO</span></h1>
-    <p>Local NFT minting suite</p>
-    <label class="f" for="mpw" style="text-align:left">Master password</label>
-    <div class="pwrap">
-      <input id="mpw" type="password" placeholder="••••••••" autocomplete="current-password" aria-label="Master password" autofocus>
-      <button class="eye" id="eyeBtn" type="button" aria-label="Show password" title="Show password">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
-      </button>
-    </div>
-    <div class="slot" id="lockErr" role="alert" aria-live="polite"></div>
-    <button class="btn pri wide" id="unlockBtn">Unlock</button>
-    <div class="hint" id="lockHint">Loading…</div>
+    <button class="icon-btn" id="lockThemeBtn" type="button" aria-label="Switch to light theme" title="Switch theme"></button>
   </div>
+
+  <div class="lock-shell">
+    <section class="lock-story" aria-labelledby="lockHeadline">
+      <div class="eyebrow"><span class="pulse-dot"></span> SELF-HOSTED &middot; LOOPBACK ONLY</div>
+      <h1 id="lockHeadline">One desk.<br><span>Every chain.</span></h1>
+      <p class="lock-lede">A quiet, fast execution desk for multi-wallet NFT minting. Your keys stay encrypted on this machine, from detection to broadcast.</p>
+      <div class="chain-row" aria-label="Supported focus chains">
+        <span class="chain-pill"><i class="chain-sigil eth"></i> Ethereum</span>
+        <span class="chain-pill"><i class="chain-sigil ink"></i> Ink</span>
+        <span class="chain-pill"><i class="chain-sigil rh"></i> Robinhood Chain</span>
+      </div>
+      <ul class="lock-points">
+        <li><span class="lp-ic">01</span><div><b>Encrypted vault.</b> AES-256-GCM with a key derived only from your master password.</div></li>
+        <li><span class="lp-ic">02</span><div><b>Precision execution.</b> Per-wallet nonces, pre-flight simulation and tiered gas presets.</div></li>
+        <li><span class="lp-ic">03</span><div><b>Local by design.</b> No cloud account, no telemetry, no keys leaving 127.0.0.1.</div></li>
+      </ul>
+    </section>
+
+    <section class="lock-card" aria-labelledby="lockTitle">
+      <div class="lock-card-head">
+        <div class="mark" aria-hidden="true">
+          <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>
+        </div>
+        <div>
+          <h2 id="lockTitle">Unlock your vault</h2>
+          <p class="lock-card-sub">Your password decrypts keys for this session only.</p>
+        </div>
+      </div>
+
+      <form id="unlockForm" novalidate>
+        <label class="f" for="mpw">Master password</label>
+        <div class="pwrap">
+          <input id="mpw" name="password" type="password" placeholder="Enter master password" autocomplete="current-password" aria-describedby="lockHint lockErr" autofocus required>
+          <button class="eye" id="eyeBtn" type="button" aria-label="Show password" aria-pressed="false" title="Show password">
+            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
+          </button>
+        </div>
+
+        <div class="pwrap pw-confirm" id="confirmWrap" hidden>
+          <label class="f" for="mpw2">Confirm master password</label>
+          <input id="mpw2" name="password2" type="password" placeholder="Repeat master password" autocomplete="new-password" aria-describedby="lockHint lockErr">
+        </div>
+
+        <div class="slot" id="lockErr" role="alert" aria-live="assertive"></div>
+        <button class="btn pri wide lg" id="unlockBtn" type="submit"><span id="unlockLabel">Unlock vault</span><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+        <div class="hint" id="lockHint">Loading&hellip;</div>
+      </form>
+
+      <div class="lock-trust">
+        <span><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg> AES-256-GCM</span>
+        <span><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 2.5 15.3 0 18M12 3c-2.5 2.7-2.5 15.3 0 18"/></svg> 127.0.0.1 only</span>
+        <span>v<span id="lockVer">1.0.0</span></span>
+      </div>
+    </section>
+  </div>
+
+  <div class="lock-foot">No recovery phrase. No cloud backup. Keep your master password safe.</div>
 </div>
 
+<!-- ============================== APP ============================== -->
 <div id="app">
   <header>
-    <button class="btn ghost sm ico" id="navToggle" aria-label="Toggle navigation" aria-expanded="false">
-      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+    <button class="btn ghost sm ico" id="navToggle" type="button" aria-label="Open navigation" aria-controls="nav" aria-expanded="false">
+      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
     </button>
-    <div class="logo"><img class="lg" src="logo.webp" alt="Juuju" aria-hidden="true"><span>J</span><span>-AIO</span></div>
-    <div class="hstat" title="Event stream"><span class="dot" id="sseDot"></span><span>stream</span></div>
-    <div class="hstat opt" title="Live gas — pick a chain"><select id="hChain" class="hchain" aria-label="Gas chain"></select><span class="k">gwei</span><b id="hGwei">—</b></div>
-    <div class="hstat opt"><span class="k">eth</span><b id="hEth">—</b></div>
-    <div class="hstat opt" title="Local time — mint windows are announced in UTC, this is your WIB clock"><span class="k">wib</span><b id="hClock" class="mono">—</b></div>
-    <button class="btn sm ghost" id="gasCalcBtn" title="Gas Profit Calculator">Gas Calc</button>
+    <a class="logo" href="#quick" id="brandHome" aria-label="J-AIO home">
+      <img class="lg" src="logo.webp" alt="" aria-hidden="true"><span class="lg-solid">J</span><span>-AIO</span>
+    </a>
+
+    <button class="hdr-search" id="paletteBtn" type="button" aria-label="Jump to... Ctrl K" title="Jump to page or action (Ctrl K)">
+      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m15.8 15.8 5.2 5.2"/></svg>
+      <span>Jump to...</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+
     <div class="spacer"></div>
-    <button class="btn sm danger" id="panicBtn" aria-disabled="true" data-gated="1" title="No active runs">Stop All</button>
-    <button class="btn sm ghost" id="lockBtn">Lock</button>
+
+    <div class="hstat stream" id="streamPill" role="status" aria-live="polite" aria-label="Event stream connecting" title="Live event stream">
+      <span class="dot" id="sseDot"></span><span class="stream-label">Live</span>
+    </div>
+    <div class="hstat opt gaschip" title="Live gas - pick a chain">
+      <select id="hChain" class="hchain" aria-label="Gas chain"></select><span class="k">gwei</span><b id="hGwei">&mdash;</b>
+    </div>
+    <div class="hstat opt price" title="ETH price in USD"><span class="k">ETH</span><b id="hEth">&mdash;</b></div>
+    <div class="hstat opt clock" title="Waktu Indonesia Barat (UTC+7)"><span class="k">WIB</span><b id="hClock" class="mono">&mdash;</b></div>
+
+    <button class="btn sm ghost hdr-action" id="gasCalcBtn" type="button" title="Gas Profit Calculator">
+      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5.5A2.5 2.5 0 0 1 6.5 3h4A2.5 2.5 0 0 1 13 5.5V21"/><path d="M3 21h11M4 11h9"/><path d="M13 8h3a2 2 0 0 1 2 2v6.5a2 2 0 0 0 2 2 2 2 0 0 0 2-2V11l-2.5-3"/></svg>
+      <span class="lbl">Gas Calc</span>
+    </button>
+    <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch to light theme" title="Switch theme"></button>
+    <button class="btn sm danger" id="panicBtn" type="button" aria-disabled="true" data-gated="1" title="No active runs">Stop All</button>
+    <button class="btn sm ghost" id="lockBtn" type="button" title="Lock the vault (clears keys from memory)">Lock</button>
   </header>
 
   <div id="navScrim"></div>
-  <nav id="nav"></nav>
-  <main id="main"></main>
+  <nav id="nav" aria-label="Primary navigation"></nav>
+  <main id="main" tabindex="-1"></main>
 </div>
 
-<div id="toasts"></div>
-<div class="mod" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="box" id="modalBox" tabindex="-1"></div></div>
+<!-- ============================== OVERLAYS ============================== -->
+<div id="toasts" role="region" aria-live="polite" aria-atomic="false" aria-label="Notifications"></div>
+
+<div class="mod" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-hidden="true">
+  <div class="box" id="modalBox" tabindex="-1"></div>
+</div>
+
+<div class="cf-layer" id="confirmLayer" role="alertdialog" aria-modal="true" aria-labelledby="cfTitle" aria-describedby="cfBody" aria-hidden="true">
+  <div class="cf-box">
+    <div class="cf-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 22 20H2z"/><path d="M12 10v4.5M12 17.2v.2"/></svg></div>
+    <h3 id="cfTitle">Confirm action</h3>
+    <div id="cfBody" class="cf-body"></div>
+    <div class="acts">
+      <button class="btn" id="cfCancel2" type="button">Cancel</button>
+      <button class="btn danger" id="cfYes2" type="button">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<div class="cmdk" id="palette" role="dialog" aria-modal="true" aria-labelledby="paletteTitle">
+  <div class="cmdk-box">
+    <h2 id="paletteTitle" class="sr">Command palette</h2>
+    <div class="cmdk-inputwrap">
+      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m15.8 15.8 5.2 5.2"/></svg>
+      <input id="paletteInput" type="text" role="combobox" aria-expanded="true" aria-controls="paletteList" aria-autocomplete="list" aria-label="Search pages and actions" placeholder="Search pages and actions&hellip;" autocomplete="off" spellcheck="false">
+      <kbd>ESC</kbd>
+    </div>
+    <div id="paletteList" class="cmdk-list" role="listbox" aria-labelledby="paletteTitle"></div>
+    <div class="cmdk-foot" aria-hidden="true">
+      <span><kbd>&uarr;</kbd><kbd>&darr;</kbd> navigate</span>
+      <span><kbd>&crarr;</kbd> open</span>
+      <span><kbd>esc</kbd> close</span>
+      <span class="cmdk-brand">J-AIO command</span>
+    </div>
+  </div>
+</div>
 
 <script src="js/core.js"></script>
-
+<script src="js/shell.js"></script>
 <script src="js/wallets.js"></script>
 <script src="js/quick.js"></script>
 <script src="js/mint.js"></script>
 <script src="js/war.js"></script>
 <script src="js/tasks.js"></script>
-
 <script src="js/nft.js"></script>
 <script src="js/nftview.js"></script>
 <script src="js/sniper.js"></script>
@@ -80,6 +187,7 @@ try {
 <script src="js/deleg.js"></script>
 <script src="js/social.js"></script>
 <script src="js/infra.js"></script>
+<script src="js/learn.js"></script>
 <script src="js/boot.js"></script>
 </body>
 </html>

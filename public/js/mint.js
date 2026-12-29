@@ -77,21 +77,23 @@ page('mint', {
 
         <!-- Row 3: proxy + amount + price -->
         <div class="mfg">
-          <div class="mfc5"><label class="f">Proxy Group <span class="mfh" id="mProxyH">optional · OpenSea API</span></label>
+          <div class="mfc5"><label class="f" for="mProxy">Proxy Group <span class="mfh" id="mProxyH">optional · OpenSea API</span></label>
             <select id="mProxy"><option value="">(no proxy)</option></select></div>
-          <div class="mfc3"><label class="f">NFT Amount <span class="mfh" id="mAmtH"></span></label>
+          <div class="mfc3"><label class="f" for="mAmt">NFT Amount <span class="mfh" id="mAmtH"></span></label>
             <input id="mAmt" type="number" value="1" min="1"></div>
-          <div class="mfc4"><label class="f">Price per NFT</label>
+          <div class="mfc4"><label class="f" for="mPrice">Price per NFT</label>
             <div class="mfu" data-native data-u="ETH"><input id="mPrice" class="mono" value="0" placeholder="0"></div></div>
         </div>
 
         <!-- Row 4: wallets + rpc -->
         <div class="mfg">
-          <div class="mfc6"><label class="f">Wallets <span class="mfh" id="mWCount">0</span>
-            <span class="mf-btns"><label class="chk sm"><input type="checkbox" id="mWFunded"> Funded Only</label></span></label>
+          <div class="mfc6">
+            <div class="fm-head"><label class="f">Wallets <span class="mfh" id="mWCount">0</span></label>
+              <label class="chk sm"><input type="checkbox" id="mWFunded"> Funded Only</label></div>
             <div id="mWGroup"></div></div>
-          <div class="mfc6"><label class="f">RPC Endpoints
-            <span class="mf-btns"><label class="chk sm"><input type="checkbox" id="mFlash"> Flashbots</label></span></label>
+          <div class="mfc6">
+            <div class="fm-head"><label class="f" for="mRpc">RPC Endpoints</label>
+              <label class="chk sm"><input type="checkbox" id="mFlash"> Flashbots</label></div>
             <select id="mRpc"><option value="">Auto (all healthy)</option></select></div>
         </div>
 
@@ -238,10 +240,12 @@ page('mint', {
       const ck = $('mChain').value;
       const gs = (S.rpcs || []).filter((g) => g.chain === ck);
       const healthy = gs.reduce((n, g) => n + g.healthy, 0);
+      const unchecked = gs.reduce((n, g) => n + (g.rpcs || []).filter((r) => r.healthy == null).length, 0);
       const c = S.chains.find((x) => x.key === ck);
       let msg = '';
-      if (!gs.length) msg = 'No RPC — public RPC fallback';
-      else if (!healthy) msg = 'No healthy RPC — public RPC fallback';
+      if (!gs.length) msg = 'No RPC group for this chain - public fallback';
+      else if (!healthy && unchecked) msg = 'RPC health not checked yet - probe in RPC Endpoints';
+      else if (!healthy) msg = 'No healthy RPC - public fallback';
       else if ($('mFlash').checked && !(c && [1, 11155111].includes(c.id))) msg = `Flashbots unsupported on ${c ? c.name : 'chain'} — public mempool`;
       $('mWarn').innerHTML = msg ? `<span class="wtri">▲</span> ${esc(msg)}` : '';
     }
@@ -358,7 +362,10 @@ page('mint', {
       };
       const box = $('mWGroup');
       box.innerHTML = '';
-      box.appendChild(walletTree(MSEL, { wallets: rows, groups: S.wgroups.evm, onChange: async (sel) => { await fundedFilter(sel); syncMintBtns(); } }));
+      box.appendChild(walletTree(MSEL, { wallets: rows, groups: S.wgroups.evm, onChange: async (sel) => {
+        if ($('mWFunded').checked) await fundedFilter(sel);
+        syncMintBtns();
+      } }));
       if ($('mWFunded').checked) await fundedFilter(MSEL);
       syncMintBtns();
     }
@@ -378,20 +385,27 @@ page('mint', {
     applyWallets();
     renderProxies(); renderRpcs(); syncMethod(); syncChain();
 
-    if (S.prefillMint) {
+    function applyPrefill() {
       const p = S.prefillMint;
+      if (!p) return;
       S.prefillMint = null;
-      if (p.chain) $('mChain').value = p.chain;
+      if (p.chain && $('mChain').value !== p.chain) {
+        $('mChain').value = p.chain;
+        if (typeof syncChain === 'function') syncChain();
+      }
       if (p.contract || p.slug) {
         $('mUrl').value = p.contract || `https://opensea.io/collection/${p.slug}`;
       }
       if (p.price != null) $('mPrice').value = String(p.price);
       if (p.qty) $('mAmt').value = String(p.qty);
+      if (p.gasLimit) $('mGasLimit').value = String(p.gasLimit);
       MSEL.clear();
       (p.walletIds || []).forEach((id) => { if (S.wallets.evm.some((w) => w.id === id)) MSEL.add(id); });
-      syncMintBtns();
-      ok('Prefilled', `${p.label || 'project'} · ${MSEL.size} wallet(s)`);
+      applyWallets(); // rebuild the tree so boxes match the selection
+      ok('Prefilled', `${p.label || 'project'} - ${MSEL.size} wallet(s)`);
     }
+    applyPrefill();
+    el._show = () => { applyPrefill(); };
 
     function looksMintable(v) {
       const s = String(v || '').trim();

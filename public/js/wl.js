@@ -176,13 +176,13 @@ page('projects', {
       <p class="ps">Saved whitelist results. Expand a project to see phases, the wallets that won each, and act on them.</p>
       <div class="card">
         <div class="row">
-          <div style="flex:1;min-width:200px"><label class="f">Search</label><input id="prQ" placeholder="name or slug"></div>
-          <div style="width:170px"><label class="f">Status</label><select id="prS">
+          <div style="flex:1;min-width:200px"><label class="f" for="prQ">Search</label><input id="prQ" placeholder="name or slug" type="search" autocomplete="off"></div>
+          <div style="width:170px"><label class="f" for="prS">Status</label><select id="prS">
             <option value="">All</option><option value="whitelist">Whitelist won</option>
             <option value="ongoing">Mint ongoing</option><option value="minted">Minted</option><option value="dead">Dead</option>
           </select></div>
-          <button class="btn" id="prNew">${icon('plus')} Add manually</button>
-          <button class="btn ghost" id="prRefresh">${icon('refresh')}</button>
+          <button class="btn" id="prNew" type="button">${icon('plus')} Add manually</button>
+          <button class="btn ghost ico" id="prRefresh" type="button" aria-label="Refresh projects" title="Refresh projects">${icon('refresh')}</button>
         </div>
       </div>
       <div id="prList"></div>`;
@@ -235,29 +235,30 @@ page('projects', {
         const [tone, label] = STATUS_TAG[p.status] || ['mut', p.status];
         const isOpen = open.has(p.id);
         return `<div class="card prow ${isOpen ? 'open' : ''}">
-          <div class="pr-h" data-tog="${esc(p.id)}">
-            <span class="pr-chev">${icon('chev')}</span>
-            <div class="pr-img">${p.image ? `<img src="${esc(p.image)}" alt="">` : icon('book')}</div>
-            <div class="pr-id">
-              <div class="pr-n">${esc(p.name)} <span class="tag ${tone}">${esc(label)}</span></div>
-              <div class="pr-s">${p.slug ? esc(p.slug) : esc(short(p.address, 6))} · ${esc(p.chain)}${p.notes ? ` · ${esc(p.notes)}` : ''}</div>
-            </div>
-            <div class="pr-num"><div class="k">Phases</div><div class="v">${(p.phases || []).length}</div></div>
-            <div class="pr-num"><div class="k">Wallets</div><div class="v accent">${num(p.walletCount, 0)}</div></div>
-            <div class="pr-num"><div class="k">Mints</div><div class="v ok">${num(p.mintCount, 0)}</div></div>
+          <div class="pr-h">
+            <button type="button" class="pr-toggle" data-tog="${esc(p.id)}" aria-expanded="${isOpen}" aria-controls="prb-${esc(p.id)}" title="${isOpen ? 'Collapse' : 'Expand'} ${esc(p.name)}">
+              <span class="pr-chev">${icon('chev')}</span>
+              <div class="pr-img">${p.image ? `<img src="${esc(p.image)}" alt="">` : icon('book')}</div>
+              <div class="pr-id">
+                <div class="pr-n">${esc(p.name)} <span class="tag ${tone}">${esc(label)}</span></div>
+                <div class="pr-s">${p.slug ? esc(p.slug) : esc(short(p.address, 6))} · ${esc(p.chain)}${p.notes ? ` · ${esc(p.notes)}` : ''}</div>
+              </div>
+              <div class="pr-num"><div class="k">Phases</div><div class="v">${(p.phases || []).length}</div></div>
+              <div class="pr-num"><div class="k">Wallets</div><div class="v accent">${num(p.walletCount, 0)}</div></div>
+              <div class="pr-num"><div class="k">Mints</div><div class="v ok">${num(p.mintCount, 0)}</div></div>
+            </button>
             <div class="pr-a">
-              <button class="btn xs" data-recheck="${esc(p.id)}" title="Re-run the check">${icon('refresh')}</button>
-              <button class="btn xs" data-edit="${esc(p.id)}" title="Edit">${icon('edit')}</button>
-              <button class="btn xs danger" data-del="${esc(p.id)}" title="Delete">${icon('trash')}</button>
+              <button type="button" class="btn xs ico" data-recheck="${esc(p.id)}" aria-label="Re-run check for ${esc(p.name)}" title="Re-run check">${icon('refresh')}</button>
+              <button type="button" class="btn xs ico" data-edit="${esc(p.id)}" aria-label="Edit ${esc(p.name)}" title="Edit">${icon('edit')}</button>
+              <button type="button" class="btn xs ico danger" data-del="${esc(p.id)}" aria-label="Delete ${esc(p.name)}" title="Delete">${icon('trash')}</button>
             </div>
           </div>
-          ${isOpen ? phasePanel(p) : ''}
+          ${isOpen ? `<div id="prb-${esc(p.id)}" class="pr-body">${phasePanel(p)}</div>` : ''}
         </div>`;
       }).join('');
 
       qa('#prList [data-tog]').forEach((h) => {
-        h.onclick = (e) => {
-          if (e.target.closest('button')) return;
+        h.onclick = () => {
           const id = h.dataset.tog;
           if (open.has(id)) open.delete(id); else open.add(id);
           render();

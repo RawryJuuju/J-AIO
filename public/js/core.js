@@ -66,6 +66,14 @@ const ICON_PATHS = {
   eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>',
   tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.3"/>',
   offer: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><path d="M8 8l6.5 6.5M14.5 14.5v-4M14.5 14.5h-4"/>',
+  learn: '<path d="m12 3 1.7 5.1L19 10l-5.3 1.9L12 17l-1.7-5.1L5 10l5.3-1.9z"/><path d="M19 15.5 20 18l2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z"/><path d="M5 3.5 5.7 5.3 7.5 6 5.7 6.7 5 8.5 4.3 6.7 2.5 6l1.8-.7z"/>',
+  shield: '<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
+  bolt: '<path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/>',
+  spark: '<path d="m12 2 2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/>',
+  warn: '<path d="M12 3.5 22 20H2z"/><path d="M12 10v4.5M12 17.2v.2"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
 };
 function icon(name, cls) {
   const p = ICON_PATHS[name];
@@ -85,6 +93,11 @@ function gate(el, ok, reason) {
     b.setAttribute('data-gated', '1');
     b.title = reason || '';
   }
+}
+function taskActive(t) {
+  if (!t) return false;
+  if (t.kind === 'sniper') return !!t.running;
+  return !['done', 'error', 'stopped', 'aborted'].includes(String(t.status || ''));
 }
 
 ['click', 'keydown'].forEach((evt) => {
@@ -113,22 +126,57 @@ async function api(path, body, method) {
   const session = sessionStorage.getItem('jaio-session');
   if (session) opt.headers['x-jaio-session'] = session;
   if (body) { opt.headers['content-type'] = 'application/json'; opt.body = JSON.stringify(body); }
-  const r = await fetch('/api' + path, opt);
+  let r;
+  try { r = await fetch('/api' + path, opt); }
+  catch (e) {
+    const err = new Error('Cannot reach the local J-AIO server. Check that it is still running, then try again.');
+    err.cause = e; throw err;
+  }
   let d = null;
   try { d = await r.json(); } catch { d = {}; }
-  if (r.status === 423) { S.locked = true; showLock('Vault locked'); throw new Error('vault locked'); }
-  if (r.status === 401) { sessionStorage.removeItem('jaio-session'); throw new Error(d.error || 'session expired'); }
-  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  if (r.status === 423) { S.locked = true; if (typeof onSessionExpired === 'function') onSessionExpired('Vault locked'); else showLock('Vault locked'); throw new Error('vault locked'); }
+  if (r.status === 401) {
+    sessionStorage.removeItem('jaio-session');
+    if (typeof onSessionExpired === 'function') onSessionExpired(d.error || 'Session expired');
+    else showLock('Session expired. Enter your master password to continue.');
+    throw new Error(d.error || 'session expired');
+  }
+  if (!r.ok) {
+    let msg = d.error || `HTTP ${r.status}`;
+    if (r.status >= 500) msg = 'The local server hit an unexpected error. Check Logs for details.';
+    else if (/ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENOTFOUND|socket hang up|fetch failed|EAI_AGAIN/i.test(msg)) msg = 'A network call failed or timed out. Check your connection or RPC endpoint and try again.';
+    else if (/ENOSPC/i.test(msg)) msg = 'The disk is full. Free some space, then try again.';
+    throw new Error(msg);
+  }
   return d;
 }
 const del = (p, b) => api(p, b, 'DELETE');
 
+const TOAST_ICON = { ok: 'check', fail: 'warn', warn: 'warn', info: 'info' };
+function removeToast(el) {
+  if (!el || !el.isConnected) return;
+  el.classList.add('out');
+  setTimeout(() => el.remove(), 220);
+}
 function toast(title, msg, kind) {
+  const holder = document.getElementById('toasts');
+  if (!holder) return;
+  const k = kind || 'info';
+  const key = `${k}|${title}|${msg || ''}`;
+  [...holder.children].forEach((c) => { if (c.dataset.key === key) removeToast(c); });
   const d = document.createElement('div');
-  d.className = 'toast ' + (kind || '');
-  d.innerHTML = `<b>${esc(title)}</b>${msg ? `<div class="msg">${esc(String(msg))}</div>` : ''}`;
-  document.getElementById('toasts').appendChild(d);
-  setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 250); }, kind === 'fail' ? 7000 : 4000);
+  d.className = 'toast ' + k;
+  d.dataset.key = key;
+  d.setAttribute('role', k === 'fail' ? 'alert' : 'status');
+  d.innerHTML = `<span class="tic" aria-hidden="true">${icon(TOAST_ICON[k] || 'info')}</span>`
+    + `<div class="tbody"><b>${esc(title)}</b>${msg ? `<div class="msg">${esc(String(msg))}</div>` : ''}</div>`
+    + `<button type="button" class="tx" aria-label="Dismiss notification">${icon('close')}</button>`;
+  holder.appendChild(d);
+  while (holder.children.length > 4) holder.firstElementChild.remove();
+  let timer = setTimeout(() => removeToast(d), k === 'fail' ? 8000 : k === 'warn' ? 6000 : 4200);
+  d.querySelector('.tx').onclick = () => { clearTimeout(timer); removeToast(d); };
+  d.addEventListener('mouseenter', () => clearTimeout(timer));
+  d.addEventListener('mouseleave', () => { timer = setTimeout(() => removeToast(d), 1800); });
 }
 const ok = (t, m) => toast(t, m, 'ok');
 const err = (t, m) => toast(t, m, 'fail');
@@ -140,6 +188,52 @@ function esc(s) {
 const $ = (id) => document.getElementById(id);
 const q = (sel, root) => (root || document).querySelector(sel);
 const qa = (sel, root) => [...(root || document).querySelectorAll(sel)];
+
+/* Associate plain <label class="f"> blocks with the control they visually label.
+   Many legacy templates emit <label>Text</label><input> without for/id. Doing
+   this right after render keeps individual page templates untouched and gives
+   every control a programmatic name. */
+let __autoLabelN = 0;
+function associateLabels(root) {
+  if (!root) return;
+  qa('label.f', root).forEach((label) => {
+    if (label.htmlFor) return;
+    if (label.querySelector('input:not([type=hidden]),select,textarea')) return; // already wrapping its control
+    let control = null;
+    let nxt = label.nextElementSibling;
+    // The control may be wrapped in a unit/eye/field shell directly after the label.
+    while (nxt && !control) {
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(nxt.tagName)) { control = nxt; break; }
+      if (/^(BUTTON|A|H1|H2|H3|H4|LABEL|TABLE|UL|OL)$/.test(nxt.tagName)) break;
+      const list = [...nxt.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,textarea')];
+      if (list.length === 1) { control = list[0]; break; }
+      if (list.length > 1) break;
+      nxt = nxt.nextElementSibling;
+    }
+    if (!control || control.disabled) return;
+    if (!control.id) control.id = `auto-${++__autoLabelN}`;
+    label.htmlFor = control.id;
+  });
+}
+
+function markPageHeading(root) {
+  if (!root) return;
+  const title = root.querySelector('h2.pt') || root.querySelector('.wl-title h2') || root.querySelector('.crumb') || root.querySelector('h2');
+  if (!title) return;
+  if (!title.hasAttribute('role')) { title.setAttribute('role', 'heading'); title.setAttribute('aria-level', '1'); }
+  // Card titles are section headings: put them at level 2 so the outline goes
+  // h1 -> h2 instead of skipping straight to the native h3 level.
+  root.querySelectorAll('.card > h3, .qw-head h3').forEach((h) => {
+    if (h === title || h.closest('.mod')) return;
+    h.setAttribute('role', 'heading');
+    h.setAttribute('aria-level', '2');
+  });
+  // Chain briefs article outline: hero title = h2, article sections / asides = h3.
+  if (root.querySelector('.learn-panel')) {
+    root.querySelectorAll('.brief-hero-txt h3').forEach((h) => { h.setAttribute('role', 'heading'); h.setAttribute('aria-level', '2'); });
+    root.querySelectorAll('.snap-note h4').forEach((h) => { h.setAttribute('role', 'heading'); h.setAttribute('aria-level', '3'); });
+  }
+}
 const short = (a, n) => (a ? a.slice(0, n || 6) + '…' + a.slice(-4) : '');
 const fx = (v, d) => (v == null || v === '' || isNaN(v) ? '—' : Number(v).toFixed(d == null ? 4 : d));
 const ts = (t) => new Date(t).toLocaleTimeString('en-GB', { hour12: false });
@@ -170,7 +264,26 @@ function ethIdr(eth) {
   if (eth == null || isNaN(eth) || !S.ethUsd || !S.usdIdr) return null;
   return Number(eth) * S.ethUsd * S.usdIdr;
 }
-function copy(t) { navigator.clipboard.writeText(t).then(() => toast('Copied', String(t).slice(0, 60))); }
+async function copy(t) {
+  const text = String(t == null ? '' : t);
+  if (!text) { warn('Nothing to copy'); return false; }
+  try {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+    else {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(ta); ta.select();
+      const good = document.execCommand('copy');
+      ta.remove();
+      if (!good) throw new Error('clipboard unavailable');
+    }
+    toast('Copied', text.length > 64 ? `${text.slice(0, 28)}...${text.slice(-8)}` : text, 'ok');
+    return true;
+  } catch (e) {
+    warn('Copy failed', 'Select the text and copy it manually.');
+    return false;
+  }
+}
 function dl(name, text) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
@@ -204,39 +317,116 @@ function dur(s) {
   return `${sec}s`;
 }
 
-function modal(html, wide) {
+const MODAL_FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+function modal(html, wide, opts) {
   const box = $('modalBox');
+  const m = $('modal');
+  const dismissible = !(opts && opts.dismissible === false);
   window.__modalFocus = document.activeElement;
+  window.__modalDismissible = dismissible;
   box.className = 'box' + (wide ? ' wide' : '');
-  box.innerHTML = html;
-  const heading = box.querySelector('h3');
-  if (heading) heading.id = 'modalTitle';
-  $('modal').classList.add('on');
-  requestAnimationFrame(() => (box.querySelector('input,select,textarea,button,[href]') || box).focus());
+  const heading = /<h3[\s>]/i.test(html) ? '' : '<h3 id="modalTitle" class="sr">Dialog</h3>';
+  const xBtn = dismissible ? `<button type="button" class="mod-x" id="modalClose" aria-label="Close dialog" title="Close (Esc)">${icon('close')}</button>` : '';
+  box.innerHTML = heading + xBtn + html;
+  box.dataset.busy = '0';
+  associateLabels(box);
+  const h = box.querySelector('h3');
+  if (h) h.id = 'modalTitle';
+  m.classList.add('on');
+  m.setAttribute('aria-hidden', 'false');
+  const app = $('app'); if (app) app.inert = true;
+  const xc = $('modalClose'); if (xc) xc.onclick = () => closeModal();
+  box.scrollTop = 0;
+  requestAnimationFrame(() => {
+    const first = [...box.querySelectorAll(MODAL_FOCUSABLE)].find((el) => !el.classList.contains('mod-x'));
+    (first || box).focus();
+  });
 }
-function closeModal() {
-  $('modal').classList.remove('on');
-  if (window.__modalFocus && window.__modalFocus.isConnected) window.__modalFocus.focus();
+function closeModal(force) {
+  const m = $('modal');
+  if (!m || !m.classList.contains('on')) return;
+  if (window.__modalDismissible === false && force !== true) return;
+  m.classList.remove('on');
+  m.setAttribute('aria-hidden', 'true');
+  window.__modalDismissible = true;
+  const app = $('app'); if (app) app.inert = false;
+  if (window.__modalFocus && window.__modalFocus.isConnected) {
+    try { window.__modalFocus.focus({ preventScroll: true }); } catch { /* */ }
+  }
+  window.__modalFocus = null;
 }
-$('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+$('modal').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeModal(); });
+document.addEventListener('keydown', (e) => {
+  const m = $('modal');
+  if (e.key === 'Escape' && m && m.classList.contains('on')) { e.preventDefault(); closeModal(); return; }
+  if (e.key === 'Tab' && m && m.classList.contains('on')) {
+    const f = [...m.querySelectorAll(MODAL_FOCUSABLE)].filter((el) => el.offsetParent !== null);
+    if (!f.length) { e.preventDefault(); $('modalBox').focus(); return; }
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === $('modalBox'))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
 
 function confirmBox(title, body, onYes, yesLabel) {
-  modal(`<h3>${esc(title)}</h3><div class="sm" style="color:var(--txt2);line-height:1.6">${body}</div>
-  <div class="acts"><button class="btn" onclick="closeModal()">Cancel</button>
-  <button class="btn danger" id="cfYes">${esc(yesLabel || 'Confirm')}</button></div>`);
+  modal(`<h3>${esc(title)}</h3><div class="sm modal-body">${body}</div>
+  <div class="acts"><button class="btn" type="button" onclick="closeModal()">Cancel</button>
+  <button class="btn danger" id="cfYes" type="button">${esc(yesLabel || 'Confirm')}</button></div>`);
   $('cfYes').onclick = () => { closeModal(); onYes(); };
 }
 
+/* In-modal confirmation layer. Unlike confirmBox it opens above an existing
+   modal without destroying it, so multi-step flows (disperse, NFT transfer)
+   keep their form state when the user cancels. Returns a Promise<boolean>. */
+function appConfirm(title, bodyHtml, yesLabel, opts) {
+  return new Promise((resolve) => {
+    const layer = $('confirmLayer');
+    if (!layer) { resolve(false); return; }
+    const o = opts || {};
+    const prev = document.activeElement;
+    const yes = $('cfYes2'), cancel = $('cfCancel2');
+    $('cfTitle').textContent = title;
+    $('cfBody').innerHTML = bodyHtml;
+    yes.textContent = yesLabel || 'Confirm';
+    yes.className = 'btn ' + (o.tone === 'pri' ? 'pri' : 'danger');
+    cancel.textContent = o.cancelLabel || 'Cancel';
+    layer.classList.add('on');
+    layer.setAttribute('aria-hidden', 'false');
+    let done = false;
+    const close = (val) => {
+      if (done) return; done = true;
+      layer.classList.remove('on');
+      layer.setAttribute('aria-hidden', 'true');
+      document.removeEventListener('keydown', onKey, true);
+      yes.onclick = null; cancel.onclick = null; layer.onclick = null;
+      if (prev && prev.isConnected) { try { prev.focus({ preventScroll: true }); } catch { /* */ } }
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); return; }
+      if (e.key === 'Tab') {
+        const f = [cancel, yes];
+        if (e.shiftKey && document.activeElement === cancel) { e.preventDefault(); yes.focus(); }
+        else if (!e.shiftKey && document.activeElement === yes) { e.preventDefault(); cancel.focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    yes.onclick = () => close(true);
+    cancel.onclick = () => close(false);
+    layer.onclick = (e) => { if (e.target === layer) close(false); };
+    setTimeout(() => { try { cancel.focus(); } catch { /* */ } }, 20);
+  });
+}
+
 function confirmTyped(title, body, phrase, onYes, yesLabel) {
-  modal(`<h3>${esc(title)}</h3><div class="sm" style="color:var(--txt2);line-height:1.6">${body}</div>
-  <label class="f" style="margin-top:var(--s3)">Type <code>${esc(phrase)}</code> to confirm</label>
+  modal(`<h3>${esc(title)}</h3><div class="sm modal-body">${body}</div>
+  <label class="f" style="margin-top:var(--s3)" for="ctIn">Type <code>${esc(phrase)}</code> to confirm</label>
   <input id="ctIn" autocomplete="off" placeholder="${esc(phrase)}">
-  <div class="acts"><button class="btn" onclick="closeModal()">Cancel</button>
-  <button class="btn danger" id="ctYes" aria-disabled="true">${esc(yesLabel || 'Confirm')}</button></div>`);
+  <div class="acts"><button class="btn" type="button" onclick="closeModal()">Cancel</button>
+  <button class="btn danger" id="ctYes" type="button" disabled aria-disabled="true">${esc(yesLabel || 'Confirm')}</button></div>`);
   const inp = $('ctIn'); const btn = $('ctYes');
   const ok2 = () => inp.value.trim() === phrase;
-  const sync = () => btn.setAttribute('aria-disabled', String(!ok2()));
+  const sync = () => { const good = ok2(); btn.disabled = !good; btn.setAttribute('aria-disabled', String(!good)); };
   inp.oninput = sync;
   inp.onkeydown = (e) => { if (e.key === 'Enter' && ok2()) btn.click(); };
   btn.onclick = () => { if (!ok2()) return; closeModal(); onYes(); };
@@ -246,13 +436,17 @@ function confirmTyped(title, body, phrase, onYes, yesLabel) {
 function pillList(items, selectedSet, onChange) {
   const wrap = document.createElement('div');
   wrap.className = 'pills';
+  wrap.setAttribute('role', 'group');
   items.forEach((it) => {
-    const b = document.createElement('div');
+    const b = document.createElement('button');
+    b.type = 'button';
     b.className = 'pill' + (selectedSet.has(it.id) ? ' on' : '');
+    b.setAttribute('aria-pressed', String(selectedSet.has(it.id)));
     b.textContent = it.label;
     b.onclick = () => {
       if (selectedSet.has(it.id)) selectedSet.delete(it.id); else selectedSet.add(it.id);
-      b.classList.toggle('on');
+      const on = b.classList.toggle('on');
+      b.setAttribute('aria-pressed', String(on));
       if (onChange) onChange(selectedSet);
     };
     wrap.appendChild(b);
@@ -288,6 +482,7 @@ function walletTree(sel, opts) {
   allRow.className = 'wt-row wt-all';
   const allC = document.createElement('input');
   allC.type = 'checkbox';
+  allC.setAttribute('aria-label', 'Select all wallets');
   allRow.appendChild(allC);
   const allLbl = document.createElement('span');
   allLbl.className = 'wt-lbl'; allLbl.textContent = 'ALL';
@@ -302,31 +497,43 @@ function walletTree(sel, opts) {
   for (const g of groups) {
     const gRows = groupOf(g.id);
     if (!gRows.length) continue;
-    const gRow = document.createElement('label');
+    const gRow = document.createElement('div');
     gRow.className = 'wt-row wt-grp';
+    const exp = document.createElement('button');
+    exp.type = 'button';
+    exp.className = 'wt-exp on';
+    exp.setAttribute('aria-expanded', 'true');
+    exp.setAttribute('aria-label', `Collapse ${g.name}`);
+    const gLbl = document.createElement('label');
+    gLbl.className = 'wt-gcheck';
     const gC = document.createElement('input');
     gC.type = 'checkbox'; gC.dataset.g = g.id;
-    gRow.appendChild(gC);
-    const exp = document.createElement('span');
-    exp.className = 'wt-exp';
-    const gLbl = document.createElement('span');
-    gLbl.className = 'wt-lbl'; gLbl.textContent = g.name;
+    gC.setAttribute('aria-label', `Select group ${g.name}`);
+    const gTxt = document.createElement('span');
+    gTxt.className = 'wt-lbl'; gTxt.textContent = g.name;
+    gLbl.append(gC, gTxt);
     const gCnt = document.createElement('span');
     gCnt.className = 'wt-cnt'; gCnt.textContent = `${gRows.length}`;
     gRow.append(exp, gLbl, gCnt);
     gC.onchange = () => { grpIds(g.id).forEach((id) => { if (gC.checked) sel.add(id); else sel.delete(id); }); rerender(); };
-    exp.onclick = (e) => { e.preventDefault(); e.stopPropagation(); wBox.classList.toggle('open'); exp.classList.toggle('on'); };
 
     const wBox = document.createElement('div');
     wBox.className = 'wt-wallets open'; /* expanded by default */
-    exp.classList.add('on');
+    exp.onclick = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const open = wBox.classList.toggle('open');
+      exp.classList.toggle('on', open);
+      exp.setAttribute('aria-expanded', String(open));
+      exp.setAttribute('aria-label', `${open ? 'Collapse' : 'Expand'} ${g.name}`);
+    };
     const exclHere = excl ? wallets.find((w) => w.id === excl && w.groupId === g.id) : null;
     if (exclHere) {
       const xRow = document.createElement('label');
       xRow.className = 'wt-row wt-wal';
-      xRow.title = 'source wallet — excluded';
+      xRow.title = 'Source wallet (excluded)';
       const xC = document.createElement('input');
       xC.type = 'checkbox'; xC.disabled = true;
+      xC.setAttribute('aria-label', `${exclHere.name || 'Source wallet'} (excluded)`);
       const xLbl = document.createElement('span');
       xLbl.className = 'wt-lbl'; xLbl.textContent = exclHere.name || short(exclHere.address, 6);
       xLbl.style.opacity = '.45'; xLbl.style.textDecoration = 'line-through';
@@ -340,6 +547,7 @@ function walletTree(sel, opts) {
       wRow.className = 'wt-row wt-wal';
       const wC = document.createElement('input');
       wC.type = 'checkbox'; wC.checked = sel.has(w.id); wC.dataset.w = w.id; wC.dataset.gp = g.id;
+      wC.setAttribute('aria-label', `Select ${w.name || short(w.address, 6)}`);
       wC.onchange = () => { if (wC.checked) sel.add(w.id); else sel.delete(w.id); rerender(); };
       const wLbl = document.createElement('span');
       wLbl.className = 'wt-lbl'; wLbl.textContent = w.name || short(w.address, 6);
@@ -395,27 +603,47 @@ document.addEventListener('error', (e) => {
 const SSE_SUBS = new Set();
 function onEvent(fn) { SSE_SUBS.add(fn); return () => SSE_SUBS.delete(fn); }
 
+let __sse = null;
+function stopSSE() {
+  if (__sse) { try { __sse.close(); } catch { /* */ } __sse = null; }
+  const d = $('sseDot'); if (d) d.className = 'dot';
+}
+function setStreamState(state) {
+  const d = $('sseDot');
+  if (!d) return;
+  d.className = 'dot ' + (state === 'live' ? 'live' : state === 'off' ? 'off' : '');
+  const pill = $('streamPill');
+  const label = state === 'live' ? 'Event stream connected' : state === 'off' ? 'Event stream reconnecting' : 'Event stream idle';
+  if (pill) {
+    pill.title = state === 'live' ? 'Live event stream connected' : state === 'off' ? 'Event stream reconnecting...' : 'Event stream idle';
+    pill.setAttribute('aria-label', label);
+    const txt = pill.querySelector('.stream-label'); if (txt) txt.textContent = state === 'live' ? 'Live' : state === 'off' ? 'Reconnecting' : 'Idle';
+  }
+}
 function startSSE() {
-  const es = new EventSource('/api/events');
-  es.onopen = () => $('sseDot').className = 'dot live';
-  es.onerror = () => $('sseDot').className = 'dot off';
-  es.onmessage = (m) => {
+  stopSSE();
+  const tok = sessionStorage.getItem('jaio-session') || '';
+  try { __sse = new EventSource('/api/events?token=' + encodeURIComponent(tok)); } catch { setStreamState('off'); return; }
+  __sse.onopen = () => setStreamState('live');
+  __sse.onerror = () => setStreamState('off');
+  __sse.onmessage = (m) => {
     let e; try { e = JSON.parse(m.data); } catch { return; }
     SSE_SUBS.forEach((f) => { try { f(e); } catch { /* ignore */ } });
   };
 }
 
 function showLock(hint) {
-  $('lock').style.display = 'flex';
-  $('app').classList.remove('on');
-  $('lockErr').textContent = '';
-  if (hint) $('lockHint').textContent = hint;
+  stopSSE();
+  const app = $('app'); if (app) { app.classList.remove('on'); app.inert = false; }
+  const lock = $('lock'); if (lock) lock.style.display = 'flex';
+  const le = $('lockErr'); if (le) le.textContent = '';
+  if (hint) { const lh = $('lockHint'); if (lh) lh.textContent = hint; }
   const el = $('mpw');
-  if (el) { el.value = ''; setTimeout(() => el.focus(), 30); }
+  if (el) { el.value = ''; const el2 = $('mpw2'); if (el2) el2.value = ''; setTimeout(() => el.focus(), 40); }
 }
 function hideLock() {
-  $('lock').style.display = 'none';
-  $('app').classList.add('on');
+  const lock = $('lock'); if (lock) lock.style.display = 'none';
+  const app = $('app'); if (app) { app.classList.add('on'); app.inert = false; }
 }
 function initGasCalculator() {
   const btn = $('gasCalcBtn');

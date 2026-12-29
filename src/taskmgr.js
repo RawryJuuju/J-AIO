@@ -15,4 +15,21 @@ function stopTask(id, kind) {
   return false;
 }
 
-module.exports = { listAllTasks, stopTask };
+function stopAllTasks() {
+  let stopped = 0;
+  try { stopped += mint.stopAll() || 0; } catch { /* mint module unavailable */ }
+  try {
+    for (const s of sniper.listSnipers()) {
+      if (s.running && sniper.stopSniper(s.id)) stopped += 1;
+    }
+  } catch { /* sniper module unavailable */ }
+  try {
+    const xm = require('./xmodule');
+    for (const r of xm.list()) {
+      if (['running', 'armed', 'starting'].includes(r.status) && xm.stop(r.id)) stopped += 1;
+    }
+  } catch { /* x module optional */ }
+  return stopped;
+}
+
+module.exports = { listAllTasks, stopTask, stopAllTasks };

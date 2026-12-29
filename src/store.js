@@ -74,7 +74,7 @@ function unlock(password) {
   if (!isInitialized()) throw new Error('vault not initialized');
   const now = Date.now();
   if (now < lockoutUntil) {
-    throw new Error(`too many failed attempts — wait ${Math.ceil((lockoutUntil - now) / 1000)}s`);
+    throw new Error(`too many failed attempts - try again in ${Math.ceil((lockoutUntil - now) / 1000)}s`);
   }
   const meta = JSON.parse(fs.readFileSync(VERIFY_FILE, 'utf8'));
   const key = deriveKey(password, Buffer.from(meta.salt, 'base64'), meta.v || 1);
@@ -83,8 +83,12 @@ function unlock(password) {
   const good = check.length === stored.length && crypto.timingSafeEqual(check, stored);
   if (!good) {
     failCount += 1;
-    if (failCount >= 5) { lockoutUntil = now + Math.min(300, 5 * 2 ** (failCount - 5)) * 1000; }
-    return false;
+    if (failCount >= 5) {
+      lockoutUntil = now + Math.min(300, 5 * 2 ** (failCount - 5)) * 1000;
+      throw new Error(`too many failed attempts - try again in ${Math.ceil((lockoutUntil - now) / 1000)}s`);
+    }
+    const left = 5 - failCount;
+    throw new Error(`wrong master password - ${left} attempt${left === 1 ? '' : 's'} left`);
   }
   failCount = 0; lockoutUntil = 0;
   MASTER_KEY = key;
@@ -178,6 +182,7 @@ function writePlain(name, obj) {
 const SECRET_FIELDS = [
   'etherscanKey', 'openseaKey', 'heliusKey', 'alchemyKey', 'flashbotsAuthKey',
   'etherscanKeys', 'openseaKeys', 'heliusKeys', 'alchemyKeys',
+  'webhookUrl', 'privateRpc',
 ];
 const SECRET_SETTING_KEYS = new Set(SECRET_FIELDS);
 
@@ -213,7 +218,7 @@ function migrateSettings() {
   for (const k of found) { sec[k] = plain[k]; delete plain[k]; }
   writePlain('settings', plain);
   writeSealed('settings_secrets', sec);
-  appendLog('security.log', `migrated ${found.length} plaintext API key(s) into sealed store`);
+  appendLog('security.log', `migrated ${found.length} plaintext secret setting(s) into sealed store`);
 }
 
 

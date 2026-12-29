@@ -56,7 +56,7 @@ page('proxies', {
           <td><span class="tag ${p.healthy === true ? 'ok' : p.healthy === false ? 'fail' : 'mut'}">${p.healthy === true ? 'live' : p.healthy === false ? 'dead' : 'untested'}</span></td>
           <td class="num">${p.latency == null ? '—' : p.latency + 'ms'}</td>
           <td class="mono sm mut">${esc(p.ip || '—')}</td>
-          <td class="rt"><button class="btn xs danger" data-rm="${p.id}">×</button></td>
+          <td class="rt"><button class="btn xs danger" data-rm="${p.id}" aria-label="Remove proxy ${esc(p.label || p.id)}" title="Remove proxy">${icon('close')}</button></td>
         </tr>`).join('')}</tbody></table>`;
       qa('#pxTable button[data-rm]').forEach((b) => {
         b.onclick = async () => {
@@ -152,22 +152,24 @@ page('rpc', {
       const g = cg();
       const total = groups.reduce((a, x) => a + x.count, 0);
       const healthy = groups.reduce((a, x) => a + x.healthy, 0);
+      const unchecked = groups.reduce((a, x) => a + (x.rpcs || []).filter((r) => r.healthy == null).length, 0);
+      const healthTone = healthy ? 'ok' : (total && unchecked === total ? '' : 'fail');
       $('rpTiles').innerHTML = `
         <div class="tile"><div class="k">Groups</div><div class="v">${groups.length}</div></div>
         <div class="tile"><div class="k">Endpoints</div><div class="v">${total}</div></div>
-        <div class="tile"><div class="k">Healthy</div><div class="v ${healthy ? 'ok' : 'fail'}">${healthy}</div></div>
+        <div class="tile"><div class="k">Healthy</div><div class="v ${healthTone}">${healthy}</div></div>
         <div class="tile"><div class="k">Chains covered</div><div class="v">${new Set(groups.map((x) => x.chain)).size}</div></div>`;
 
       if (!g || !g.rpcs.length) { $('rpCount').textContent = ''; $('rpTable').innerHTML = emptyState({ icon: 'rpc', title: 'No endpoints in this group', desc: 'Add an RPC URL to this group.' }); return; }
       $('rpCount').textContent = `${g.healthy}/${g.count} healthy`;
       const sorted = g.rpcs.slice().sort((a, b) => (a.latency ?? 9e9) - (b.latency ?? 9e9));
-      $('rpTable').innerHTML = `<table><thead><tr><th>URL</th><th>Status</th><th class="rt">Latency</th><th>Error</th><th></th></tr></thead><tbody>
+      $('rpTable').innerHTML = `<table><thead><tr><th>URL</th><th>Status</th><th class="rt">Latency</th><th>Error</th><th class="rt"><span class="sr">Actions</span></th></tr></thead><tbody>
         ${sorted.map((r) => `<tr>
           <td class="mono sm">${esc(r.url)}</td>
           <td><span class="tag ${r.healthy === true ? 'ok' : r.healthy === false ? 'fail' : 'mut'}">${r.healthy === true ? 'live' : r.healthy === false ? 'dead' : 'untested'}</span></td>
           <td class="num">${r.latency == null ? '—' : r.latency + 'ms'}</td>
           <td class="sm fail">${esc((r.error || '').slice(0, 60))}</td>
-          <td class="rt"><button class="btn xs danger" data-rm="${esc(r.url)}">×</button></td>
+          <td class="rt"><button class="btn xs danger" data-rm="${esc(r.url)}" aria-label="Remove ${esc(r.url)}" title="Remove endpoint">${icon('close')}</button></td>
         </tr>`).join('')}</tbody></table>`;
       qa('#rpTable button[data-rm]').forEach((b) => {
         b.onclick = async () => {
@@ -251,22 +253,24 @@ page('chains', {
           <td class="num">${(c.rpcs || []).length}</td>
           <td class="sm mut">${c.explorer ? `<a href="${esc(c.explorer)}" target="_blank" rel="noopener">${esc(c.explorer.replace(/^https?:\/\//, ''))}</a>` : '—'}</td>
           <td class="sm">${c.disperse ? '<span class="tag ok">yes</span>' : '<span class="mut">—</span>'}</td>
-          <td class="sm"><button class="btn xs" data-priv="${esc(c.key)}">${(S.settings.privateRpc || {})[c.key]?.length ? `<span class="tag ok">${(S.settings.privateRpc[c.key]).length} set</span>` : 'set'}</button></td>
+          <td class="sm"><button class="btn xs" data-priv="${esc(c.key)}" aria-label="Set private broadcast RPC for ${esc(c.name)}">${(S.settings.privateRpcCounts || {})[c.key] ? `<span class="tag ok">${(S.settings.privateRpcCounts[c.key])} set</span>` : 'set'}</button></td>
         </tr>`).join('')}</tbody></table>`;
     qa('#chTable [data-priv]').forEach((b) => { b.onclick = () => privModal(b.dataset.priv); });
 
-      function privModal(key) {
-        const cur = (S.settings.privateRpc || {})[key] || [];
-        modal(`<h3>Private broadcast RPC — ${esc(key)}</h3>
+      async function privModal(key) {
+        let cur = [];
+        try { const r = await api('/chains/private-rpc?chain=' + encodeURIComponent(key)); cur = r.urls || []; }
+        catch (e) { return err('Could not load private RPC URLs', e.message); }
+        modal(`<h3>Private broadcast RPC &mdash; ${esc(key)}</h3>
           <div class="infobox">Broadcast to these URLs FIRST (parallel, first-accept) before the normal RPC pool. Use Flashbots / private-mempool / builder endpoints to skip the public mempool. Blank clears the list.</div>
-          <label class="f" style="margin-top:var(--s3)">Private RPC URLs <span class="opt">— one per line</span></label>
-          <textarea id="prUrls" rows="4" class="mono" placeholder="https://rpc.titanbuilder.xyz">${cur.join('\n')}</textarea>
-          <div class="acts"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="prGo">Save</button></div>`);
+          <label class="f" for="prUrls" style="margin-top:var(--s3)">Private RPC URLs <span class="opt">&mdash; one per line</span></label>
+          <textarea id="prUrls" rows="4" class="mono" placeholder="https://rpc.titanbuilder.xyz" spellcheck="false">${esc(cur.join('\n'))}</textarea>
+          <div class="acts"><button class="btn" type="button" onclick="closeModal()">Cancel</button><button class="btn pri" id="prGo" type="button">Save</button></div>`);
         $('prGo').onclick = async () => {
           try {
             const r = await api('/chains/private-rpc', { chain: key, urls: $('prUrls').value });
-            S.settings.privateRpc = S.settings.privateRpc || {};
-            if (r.privateRpc.length) S.settings.privateRpc[key] = r.privateRpc; else delete S.settings.privateRpc[key];
+            S.settings.privateRpcCounts = S.settings.privateRpcCounts || {};
+            if (r.privateRpc.length) S.settings.privateRpcCounts[key] = r.privateRpc.length; else delete S.settings.privateRpcCounts[key];
             closeModal(); render();
             ok('Private RPC saved', `${r.privateRpc.length || 0} URL(s) for ${key}`);
           } catch (e) { err('Failed', e.message); }
@@ -346,18 +350,19 @@ page('settings', {
 
       <div class="card"><h3>Behaviour</h3>
         <div class="grid g2">
-          <div><label class="f">Auto tip multiplier <span class="opt">— priority fee ×</span></label><input id="stTip" type="number" step="0.05" placeholder="1.25"></div>
-          <div><label class="f">ETH price override (USD) <span class="opt">— blank = live</span></label><input id="stEth" type="number" step="1" placeholder="live"></div>
-          <div><label class="f">Proxy test URL</label><input id="stPTest" placeholder="https://api.ipify.org?format=json"></div>
+          <div><label class="f" for="stTip">Auto tip multiplier <span class="opt">— priority fee ×</span></label><input id="stTip" type="number" min="0.01" max="20" step="0.05" inputmode="decimal" placeholder="1.25"></div>
+          <div><label class="f" for="stEth">ETH price override (USD) <span class="opt">— blank = live</span></label><input id="stEth" type="number" min="1" step="1" inputmode="decimal" placeholder="live"></div>
+          <div><label class="f" for="stPTest">Proxy test URL</label><input id="stPTest" type="url" placeholder="https://api.ipify.org?format=json"></div>
 
-          <div><label class="f">Idle auto-lock (minutes) <span class="opt">— 0 disables</span></label><input id="stIdle" type="number" step="1" min="0" placeholder="0"></div>
+          <div><label class="f" for="stIdle">Idle auto-lock (minutes) <span class="opt">— 0 disables</span></label><input id="stIdle" type="number" min="0" max="1440" step="1" inputmode="numeric" placeholder="0"></div>
         </div>
         <div class="row" style="margin-top:var(--s3)">
           <label class="chk"><input type="checkbox" id="stPubRpc" checked> Reads use public RPC only <span class="opt">— Collection Manager, balances &amp; scans never touch your private/Alchemy endpoints (saves quota). Tx broadcast still uses your RPC groups.</span></label>
         </div>
-        <div class="acts" style="justify-content:flex-start;margin-top:var(--s3)">
-          <button class="btn pri" id="stSave">Save settings</button>
-          <button class="btn" id="stReload">Reload</button>
+        <div id="stValidate" class="slot" role="alert"></div>
+        <div class="acts" style="justify-content:flex-start;margin-top:var(--s2)">
+          <button class="btn pri" id="stSave" type="button">Save settings</button>
+          <button class="btn" id="stReload" type="button">Reload</button>
         </div>
       </div>
 
@@ -482,6 +487,7 @@ page('settings', {
       ['stIdle', 'idleLockMinutes'],
     ];
 
+    let webhookConfigured = false;
     async function load() {
       const s = await api('/settings');
       S.settings = s;
@@ -489,7 +495,13 @@ page('settings', {
         if (!localStorage.getItem('jaio_theme') && (s.theme === 'light' || s.theme === 'night')) applyTheme(s.theme);
       } catch (e) { /* private mode */ }
       syncThemeSeg();
-      FIELDS.forEach(([id, key]) => { $(id).value = s[key] == null ? '' : s[key]; });
+      webhookConfigured = s.webhookUrl === '***';
+      FIELDS.forEach(([id, key]) => {
+        if (key === 'webhookUrl') {
+          $(id).value = webhookConfigured ? '' : (s[key] == null ? '' : s[key]);
+          $(id).placeholder = webhookConfigured ? 'configured - leave blank to keep, or paste a new URL' : 'https://discord.com/api/webhooks/...';
+        } else $(id).value = s[key] == null ? '' : s[key];
+      });
       $('stPubRpc').checked = s.publicRpcOnly !== false;
       renderPools(s, null);
       api('/keystatus').then((st) => {
@@ -507,7 +519,8 @@ page('settings', {
     $('stWebhookTest').onclick = async () => {
       const b = $('stWebhookTest'); b.disabled = true;
       try {
-        const r = await api('/webhook/test', { url: $('stWebhook').value.trim() || undefined });
+        const typed = $('stWebhook').value.trim();
+        const r = await api('/webhook/test', { url: (typed && typed !== '***') ? typed : undefined });
         $('stWebhookOut').textContent = r.ok ? `ok in ${r.ms}ms` : `fail: ${r.error}`;
       } catch (e) { $('stWebhookOut').textContent = 'fail: ' + e.message; }
       b.disabled = false;
@@ -519,10 +532,20 @@ page('settings', {
     };
 
     $('stSave').onclick = async () => {
+      const badBox = $('stValidate');
+      if (badBox) badBox.textContent = '';
+      const tipRaw = $('stTip').value.trim();
+      const ethRaw = $('stEth').value.trim();
+      const idleRaw = $('stIdle').value.trim();
+      const fail = (id, msg) => { const el = $(id); if (el) el.focus(); if (badBox) badBox.textContent = msg; err('Check settings', msg); };
+      if (tipRaw && (!Number.isFinite(Number(tipRaw)) || Number(tipRaw) < 0.01 || Number(tipRaw) > 20)) return fail('stTip', 'Auto tip multiplier must be between 0.01 and 20.');
+      if (ethRaw && (!Number.isFinite(Number(ethRaw)) || Number(ethRaw) <= 0)) return fail('stEth', 'ETH price override must be a positive number.');
+      if (idleRaw && (!Number.isInteger(Number(idleRaw)) || Number(idleRaw) < 0 || Number(idleRaw) > 1440)) return fail('stIdle', 'Idle auto-lock must be a whole number of minutes between 0 and 1440.');
       const body = {};
       body.publicRpcOnly = $('stPubRpc').checked;
       FIELDS.forEach(([id, key]) => {
         const v = $(id).value.trim();
+        if (key === 'webhookUrl' && v === '' && webhookConfigured) return;   // keep stored webhook
         if (v === '') { body[key] = ''; return; }   // explicit clear
         if (v === '***') return;                   // untouched redacted secret
         body[key] = ['autoTipMultiplier', 'ethUsd', 'idleLockMinutes'].includes(key) ? Number(v) : v;
@@ -534,8 +557,13 @@ page('settings', {
         body[p.field] = list.length === 1 ? list[0] : '';
         body[p.field + 's'] = list.length > 1 ? list.join('\n') : '';
       });
-      try { S.settings = await api('/settings', body); await load(); ok('Settings saved'); }
-      catch (e) { err('Save failed', e.message); }
+      const b = $('stSave'); b.disabled = true;
+      try {
+        S.settings = await api('/settings', body); await load(); ok('Settings saved');
+        if (typeof startIdleWatch === 'function') startIdleWatch();
+      }
+      catch (e) { err('Save failed', e.message); if (badBox) badBox.textContent = e.message; }
+      finally { b.disabled = false; }
     };
     $('stReload').onclick = () => load().then(() => ok('Reloaded'));
     $('stSecLog').onclick = async () => {
@@ -548,18 +576,23 @@ page('settings', {
     };
     $('stLock').onclick = () => confirmBox('Lock the vault?',
       'All decrypted keys are dropped from memory. Active runs keep going but new signing will fail until you unlock again.',
-      async () => { await api('/lock', {}); showLock('Locked. Enter password to unlock.'); }, 'Lock now');
+      async () => {
+        if (typeof lockVault === 'function') await lockVault('Vault locked. Enter your master password to continue.');
+        else { await api('/lock', {}); showLock('Locked. Enter password to unlock.'); }
+      }, 'Lock now');
 
     function syncThemeSeg() {
       const cur = currentTheme();
-      qa('#thSeg button').forEach((b) => b.classList.toggle('on', b.dataset.th === cur));
+      qa('#thSeg button').forEach((b) => {
+        const on = b.dataset.th === cur;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
     }
+    document.addEventListener('jaio:theme', syncThemeSeg);
+    { const prevCleanup = el._cleanup; el._cleanup = () => { document.removeEventListener('jaio:theme', syncThemeSeg); if (prevCleanup) prevCleanup(); }; }
     qa('#thSeg button').forEach((b) => {
-      b.onclick = () => {
-        applyTheme(b.dataset.th);
-        syncThemeSeg();
-        api('/settings', { theme: b.dataset.th }).catch(() => { /* localStorage already updated */ });
-      };
+      b.onclick = () => { if (typeof setTheme === 'function') setTheme(b.dataset.th); else { applyTheme(b.dataset.th); syncThemeSeg(); } };
     });
     syncThemeSeg();
 

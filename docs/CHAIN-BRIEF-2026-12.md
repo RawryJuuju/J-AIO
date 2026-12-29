@@ -1,0 +1,92 @@
+# Three chains, one mint stack: Ethereum, Ink and Robinhood Chain in December 2026
+
+Snapshot: 29 Dec 2026 (WIB). Research desk note for J-AIO operators. Not financial advice.
+
+## What changed since October
+
+Gas on Ethereum mainnet and Robinhood Chain is almost free, for reasons that have little to do with each other. Ethereum is quiet and waiting on Glamsterdam, the next fork targeted for 26 January 2027. Ink has spent the autumn turning into a token-plus-NFT laboratory while its grant pipeline closed. Robinhood Chain is cheap and liquid in stocks, thin in NFTs, and governed far more centrally than its block times suggest.
+
+Since J-AIO's last update in October [1], three changes matter most to a minter. The plumbing was refreshed: Ethereum dropped its key-gated Ankr endpoint, Ink added two documented fallbacks, and Robinhood now leads with public endpoints that answered live. The Etherscan key test moved to V2 and ABI lookup gained a Sourcify fallback. And ETH-to-USD prices now fall back across several sources, so one exchange quote going dark no longer empties the cost estimate.
+
+The three sections below separate what was read from live RPC or primary documents from what is press-reported. Sources follow the what-J-AIO-changed summary.
+
+## Ethereum: cheap gas now, a repricing in January
+
+**No fork since Fusaka.** Ethereum mainnet has executed no scheduled fork since Fusaka on 3 December 2025. EIP-7702, the rule that lets an EOA carry delegate code, shipped earlier with Pectra in May 2025 and is live. The only changes since are blob-only, and ordinary type-2 mints do not pay blob fees.
+
+**Mainnet was quiet.** Across 40 sampled blocks on 28 December the base fee ran 0.0985 to 0.1409 gwei, averaging 0.1211 gwei, with the 60M block gas limit about half used. At a 0.1 gwei base fee a 250k-gas mint costs under 0.0001 ETH, so there is little reason to bid high unless a drop is contested. The preset tiers are tuned for a busier chain; pick the cheaper tier for a quiet sale.
+
+**Glamsterdam is targeted for 26 Jan 2027.** The fork is live on Sepolia and went through a delayed Hoodi slot; recent calls kept mainnet scheduled for that date while the roadmap still flags it as unconfirmed. The fee changes matter more than new opcodes. EIP-8037 and EIP-8038 reprice new state and state access, and ChainSecurity's examples show a fresh storage slot rising to roughly 98k state gas plus 10k to 12k execution gas. EIP-2780 adds runtime gas for new accounts and EIP-7702 interactions, so a plain send to a brand-new account can no longer assume 21,000 gas. EIP-7976 raises the calldata floor per byte, which hits Merkle proofs and long signed payloads harder than small public mints. EIP-7778 changes refund accounting for block space, and gasleft() may rise mid-call as storage is cleared or a call reverts. The EIP text for EIP-7954 is the one to trust for new code sizes; summary posts disagree. Re-estimate after the fork and give state-heavy claims more headroom.
+
+**Wallets and the security noise.** A delegated EOA is the account the delegate controls; a bad delegate can take it over. J-AIO still signs ordinary type-2 transactions, so check for a 0xef0100 designator before a drop, skip or revoke an unknown delegate, and check again afterwards. On 8 December the Ethereum Foundation put post-quantum and post-AI security into war mode. Its BN254 warning concerns proof systems, not ordinary wallets. Treat a minting key as a spending key: keep small balances, fund before the drop, sweep afterwards, and ignore prompts to upgrade ETH. A separate soft fork for attester slashings is noted as planned for 7 January; it is a staking change.
+
+**OpenSea Drops.** The public Drops API is still documented. It returns a to, data and value triple for ERC-721 SeaDrop V1 and ERC-1155 SeaDrop V2 mints, along with stage fields. A presale reverts outside its signed window, so send before stage_end_time. Building calldata needs only an API key, but eligibility needs a wallet-scoped bearer token beside it; J-AIO's older web-session eligibility path is best-effort. Use mints_remaining rather than recomputing from max supply. Stream v1 retires 18 February 2027. No named December drop was independently verified.
+
+**Explorer and RPC.** Ankr now requires a key and was removed from the defaults. Etherscan's API is V2 only, under /v2/api with a key and chain ID; V1 returns a deprecation error even for a good key. Blockscout's hosted API wants a key as well. WETH9 at 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 returned WETH, 18 decimals and unchanged code. Public RPCs are shared and rate limited; use a private one for a fleet.
+
+## Ink: the chain got quieter, the 404 economy got louder
+
+**Still the same L2.** Ink is an OP Stack chain in the Superchain, built by the team that brought you Kraken. Chain ID 57073, the Blockscout explorer and the WETH9 predeploy at 0x4200000000000000000000000000000000000006 all checked out live on 29 December. Blocks arrive about once a second. No mainnet upgrade was found in official docs or press over the window.
+
+**Gas is ETH.** The fee is an L2 execution part plus an L1 data fee, both in ETH. A probe found a base fee near 0.0013 gwei; explorer widgets round it. Subblocks stream roughly every 200 ms as pre-confirmations, but they are sequencer trust and can be revoked. Treat a mint as done only after its receipt or block inclusion.
+
+**Stablecoins and accounts.** Ink's public paymaster lets ERC-4337 smart accounts reimburse gas in USDC, USDT0 or USDG. That does not make any ERC-20 the protocol gas token. Circle reportedly added EURC and native CCTP in early December. J-AIO's plain-EOA mints do not use the paymaster, so keep native ETH in each wallet.
+
+**Otomate and the 404 economy.** The visible mint format is a token paired with an NFT collection. Otomate's 404 Launchpad says one image and a ticker create the token and 1,000 NFTs together, each painted when minted. Holders earn a share of trading fees, per the project. QUOTRONS describes 4,444 machines that print an assigned stock once a token is burned to hardwire one. The 404 Machine adds fee sharing at risk-tiered multipliers, paid under Otomate's programme rather than by protocol rule. OpenSea is the visible secondary venue for Ink collections.
+
+**Read each contract.** Is the mint a burn, a purchase or a claim? A holder's right depends on that project's contract, and fee share is a promise with code attached, not a yield. Dynamic art can change after mint and may confuse metadata readers. Small-cap tokens behind 404 pairs can fall hard, leaving the NFT with little of its original trading utility. Vendors also disagree on value: the same WIRED token showed a fourfold gap in fully diluted valuation between two aggregators in one session. Quote a source and a timestamp, never a bare "market cap".
+
+**The INK token.** Official FAQ still says there is no information on a token or airdrop, though the text dates from April 2025. On 17 December a The Defiant headline reported that Ink targets a Q1 2027 token launch and a public sale. Only the headline and date were verified. Treat that as reported, not a TGE date to calendar. A third-party token with an INK ticker is not automatically the team's.
+
+**Builders and endpoints.** Docs updated 4 December say Spark, Forge, Echo and InkWorks are closed to new applicants and there is no open grants programme. Office hours and an ecosystem listing form remain. The testnet is Ink Sepolia, ID 763373, and its faucet page now lists the Ink Foundation proof-of-work faucet first. Keyless providers answered with chain ID 57073; do not assume every vendor API covers Ink.
+
+## Robinhood Chain: cheap gas, a centralised backbone
+
+**Numbers, in the right unit.** Robinhood Chain is an Arbitrum Orbit rollup, public since 1 July 2026, with native ETH as its gas token. Late on 28 December (UTC) keyless RPCs returned chain ID 4663, sub-second blocks and gas price near 20,000,000 wei. That is 0.02 gwei, not 20 gwei. Base fee read about 0.020 gwei and priority fee zero. A 21,000-gas transfer costs about 0.00000042 ETH, roughly USD 0.00066 at ETH near 1,560 dollars. A 60,000 to 150,000 gas mint costs about 0.0000012 to 0.000003 ETH before mint price. A high gas limit is a ceiling, not a tip; unused gas is returned.
+
+**The trust model.** ETHBEAT does not even place this chain at Stage 0. The sequencer is centralised. Forced inclusion via the L1 delayed inbox takes about four days of L1 blocks and can be neutralised by a transaction filterer. Only two whitelisted validators can challenge, and a 7-of-8 multisig can upgrade with no delay. An ArbOS 61 precompile was documented force-failing batches of swaps and EIP-7702 re-delegations in November and December. ETHBEAT recorded L1 state-update gaps in early December. A single headline on 16 December also reported a brief block-production stop there; it was not confirmed by block sampling and its cause is unknown. Treat the chain as upgradeable and semi-custodial: confirm high-value actions against a deeper block and keep assets you cannot afford to lose off wallets you do not control.
+
+**What is actually being used.** This is an RWA and tokenised-stock venue with a memecoin launchpad economy, not an NFT-native chain. The flagship products are ERC-20 stock tokens backed by equities or ETFs held by Robinhood. Ondo's 27 October blog put Ondo Stocks live with Uniswap v4 StablePair pools: fifteen supported, eleven in pools, four with no Robinhood twin. The launch rail is Pons, reported by Decrypt on 24 November as non-custodial, with a fixed one-billion supply and no creator pre-allocation. V1 deployed a token and locked Uniswap V3 pool together. V2 added bonding curves graduating into locked Uniswap V4 liquidity, options priced in ETH or assets including tokenised stocks, and a 99% snipe tax decaying over five seconds. Both were live at the snapshot. Pons V3 was reported on 1 December to skip bonding curves and lock Uniswap V4 liquidity immediately. Press covered PONS listings on Kraken and Coinbase and an in-app listing on 10 December; these launch details are reported, not audited here.
+
+**The wider timeline, all reported.** Alpaca in-kind redemptions for qualified market makers (1 December), Morpho Midnight fixed-rate lending (3 December), seven more stock tokens on Uniswap (11 December), stock swaps via Arcus on MetaMask (16 December), and a recycled December story about 53 launches tied to a rug-pull operation taking at least USD 18.43 million. NFT activity stayed thin after the summer boom. Issuer mint-and-redeem follows market hours; the separate weekend equity-trading plan for January is reported to run on Nasdaq pipes, not this chain.
+
+**Stats, with their caveats.** DefiLlama showed TVL around USD 1.018 billion at the probe and more than USD 110 million in prior-day DEX volume. ETHBEAT's total value secured was USD 1.94 billion, a different measure; December transaction counts fell sharply from September. These move daily, so name the source and date. J-AIO's USDG-style address returned six decimals; one probe got empty name and symbol strings, another got USDG and Global Dollar. Treat the ticker as unconfirmed in automation and never as gas.
+
+**The free gas headline.** Memeburn reported that Robinhood Wallet's gasless swaps, meant to end 29 September, were extended to 31 December 2026 and are due to stop unless extended again. That offer covered Robinhood Wallet swaps only; J-AIO signs with its own keys and external wallets were never covered. Fund every wallet with native ETH for its own gas, including wallets minting a zero-price NFT. At a 0.02 gwei base fee a reserve of a few ten-thousandths of an ETH per wallet covers a typical mint many times over. The end date is reported, not an official schedule J-AIO controls.
+
+**Explorer and RPC.** Blockscout at robinhoodchain.blockscout.com is the primary browser explorer and returned valid pages live. The in-app documentation link points to the bridging page listed by growthepie; official Robinhood docs were not readable from the research host. Its API routes from plain server clients hit a Cloudflare challenge and Etherscan V2 returned free access not supported for this chain, so do not depend on explorer metadata during a mint. WETH at 0x0bd7d308f8e1639fab988df18a8011f41eacad73 answered WETH, 18 decimals and code present. drpc and thirdweb rate-limited under stress, so use a keyed provider for volume. Two more working failovers, robinhood-rpc.publicnode.com and robinhood.api.pocket.network, are built in after thirdweb, with the canonical host last.
+
+## What J-AIO changed
+
+- **RPC failover.** Ethereum now runs through publicnode, drpc, meowrpc and flashbots, with Ankr gone. Ink leads with drpc and gel and adds the QuickNode and Tenderly fallbacks. Robinhood tries drpc, then thirdweb, then two live chain-registry failovers, `https://robinhood-rpc.publicnode.com` and `https://robinhood.api.pocket.network`, with the Robinhood canonical host last. Reads fail over in order, and user-selected private RPCs still take priority when configured.
+- **Explorer and source lookups.** The Etherscan key probe uses V2 with chain ID 1, and ABI lookup uses Etherscan V2 when a key is set, falling back to Sourcify v2. Unverified contracts still need a manual ABI.
+- **FX fallback.** ETH/USD and USD/IDR prices are pulled from several public sources (CoinGecko, Coinbase, Binance, open.er-api and others), so one quote source failing does not empty the cost estimate; the last good rate is kept and a manual rate can be set. Treat any USD figure as an estimate at the timestamp of the rate.
+- **Chain Briefs page.** The Research section carries these three briefs with snapshots, dates to watch and source lists. It is reference material beside the mint screen, not an extra signing feature.
+- **No new powers claimed.** J-AIO still signs ordinary type-2 mint transactions from EOA wallets. It does not use Ink's paymaster or obtain Robinhood Wallet subsidies. There is no claim here of automatic Glamsterdam gas re-estimation or 7702 blocking beyond what is present in the app.
+
+## Source index
+
+All items accessed 2026-12-29 (WIB) unless a date says otherwise. Items marked "headline only" were seen through Google News RSS; the publisher page was not readable from the research host.
+
+1. J-AIO working tree at the snapshot (RPC defaults, failover, key probe, ABI lookup, FX fallback, Chain Briefs page); repository at commit dbe836c, 2026-10-22; accessed 2026-12-29.
+2. ethereum.org, Glamsterdam roadmap, updated 2026-12-11; ethereum.org/en/roadmap/glamsterdam/.
+3. ChainSecurity, Glamsterdam: When Spent Gas Comes Back, 2026-10-13; chainsecurity.com/blog/glamsterdam-gas/index.html.
+4. Ethereum Foundation, EIP-8037 and EIP-8038 for Glamsterdam, 2026-11-06; blog.ethereum.org/2026/11/06/glamsterdam-8037-8038.
+5. Ethereum EIPs, EIP-7773, EIP-2780, EIP-7976, EIP-8037, EIP-8038, EIP-7954, EIP-7702; eips.ethereum.org/EIPS/.
+6. Forkcast, ACDT call #109 notes, 2026-12-28; forkcast.org/artifacts/acdt/2026-12-28_109/tldr.json.
+7. Ethereum Foundation, PQAI #2: Cryptographic War Mode, 2026-12-08; blog.ethereum.org/2026/12/08/pqai-2; BN254 security warning, 2026-12-06.
+8. OpenSea, Mint from a drop programmatically (updated 2026-11-12); build mint transaction and eligibility references (updated 2026-12-11); Stream v2 retirement notice; accessed 2026-12-29.
+9. Etherscan, V2 migration guide; docs.etherscan.io/v2-migration.md; accessed 2026-12-29.
+10. Ink docs, network information, RPC and subblocks, transaction fees, contracts, paymaster payment tokens (docs.inkonchain.com); builder programme overview, updated 2026-12-04; FAQ, last edited 2025-04-14.
+11. Otomate, 404 Launchpad page, otomate.fun; OpenSea listing for QUOTRONS, opensea.io/collection/quotrons404; live pages at access.
+12. The Defiant, "Ink Targets Q1 2027 Token Launch, Plans Public Sale", 2026-12-17, thedefiant.io/news/blockchains/ink-targets-q1-2027-token-launch-plans-public-sale. Headline only.
+13. ETHBEAT (formerly L2BEAT), Robinhood Chain project profile, captured 2026-12-29; ethbeat.org/layer2s/projects/robinhood.
+14. growthepie, chain metadata and fundamentals, fetched 2026-12-28; api.growthepie.com/v1/master.json and /v1/fundamentals.json.
+15. Ondo Finance, "Ondo Stocks Are Live on Robinhood Chain With Uniswap StablePair Pools", 2026-10-27, updated 2026-11-18; ondo.finance/blog/ondo-stocks-live-on-robinhood-chain-and-uniswap.
+16. Memeburn, "Robinhood Chain's Free Gas Ends December 31", published 2026-12-24; memeburn.com/robinhood-chains-free-gas-december-31-the-bill-it-was-covering-under-a-penny/. Full article read; reported.
+17. Decrypt, "What Is Pons? The Robinhood Chain Meme Coin Launchpad Explained", 2026-11-24; decrypt.co/resources/what-is-pons-the-robinhood-chain-meme-coin-launchpad-explained. Reported launch mechanics.
+18. DefiLlama chain, protocol and DEX overview endpoints, fetched 2026-12-28/29; api.llama.fi; Robinhood TVL about USD 1.018 billion at 2026-12-29 06:08 WIB. Blockscout explorer, robinhoodchain.blockscout.com; live check 2026-12-28/29.
+19. ethereum-lists/chains, entry eip155-4663.json, accessed 2026-12-29; source for the two extra Robinhood failover URLs.
+20. Headline-only context via Google News RSS: Memeburn, "Robinhood Weekend Trading Starts in January, and It Runs on Nasdaq's Pipes Rather Than Robinhood Chain", 2026-12-03; TradingView, "Pons V3 Launches Without Bonding Curves, Instantly Locking Uniswap V4 Liquidity", 2026-12-01; BeInCrypto, "Robinhood Chain Briefly Stops Producing Blocks. What Happened?", 2026-12-16; The Defiant on Alpaca in-kind redemptions, 2026-12-01; Crypto Briefing on Morpho Midnight, 2026-12-03; The Defiant on Robinhood listing PONS in-app, 2026-12-10; Crypto Briefing on Uniswap adding seven stock tokens, 2026-12-11; Crypto Briefing on MetaMask swaps via Arcus, 2026-12-16; FinanceFeeds, "53 Robinhood Chain Token Launches Linked to Rug-Pull Operation, at Least $18.43M Extracted", 2026-12-24; Circle, "Now Available: EURC, plus expanded CCTP and Bridge Kit support on Ink", indexed 2026-12-04.
+
+Research limits: several publisher pages were unreachable from the research host, so press items marked reported rest on readable headlines or snippets. Market data, base fees and block numbers were captured in a narrow window and move within minutes. The in-app brief carries the same facts as a structured Chain Briefs entry.

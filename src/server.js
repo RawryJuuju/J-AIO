@@ -2,6 +2,8 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const net = require('net');
+const dns = require('dns').promises;
 const { URL } = require('url');
 const { ethers } = require('ethers');
 
@@ -29,6 +31,48 @@ const pnl = require('./pnl');
 const PORT = Number(process.env.PORT || 8899);
 const HOST = '127.0.0.1';
 const PUB = path.join(__dirname, '..', 'public');
+
+/* ---- outbound URL guards: Discord webhooks and public image fetches ---- */
+function isDiscordWebhookUrl(raw) {
+  try {
+    const u = new URL(String(raw));
+    const host = u.hostname.toLowerCase();
+    return u.protocol === 'https:' && ['discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com'].includes(host)
+      && /^\/api\/webhooks\/\d+\/[\w-]+/.test(u.pathname);
+  } catch { return false; }
+}
+function isPrivateIp(ip) {
+  const v = String(ip).toLowerCase();
+  if (net.isIPv4(v)) {
+    const p = v.split('.').map(Number);
+    return p[0] === 0 || p[0] === 10 || p[0] === 127 || (p[0] === 169 && p[1] === 254)
+      || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) || (p[0] === 192 && p[1] === 168) || p[0] >= 224;
+  }
+  if (net.isIPv6(v)) {
+    if (v === '::1' || v === '::') return true;
+    if (/^(fe8|fe9|fea|feb|fc|fd)/.test(v)) return true;
+    const m = v.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (m) return isPrivateIp(m[1]);
+    return false;
+  }
+  return true;
+}
+async function assertPublicUrl(raw) {
+  let u;
+  try { u = new URL(String(raw)); } catch { throw new Error('invalid URL'); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('only http/https URLs are supported');
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) throw new Error('local hostnames are not allowed');
+  let ips;
+  if (net.isIP(host)) ips = [host];
+  else {
+    try { ips = (await dns.lookup(host, { all: true })).map((x) => x.address); }
+    catch { throw new Error('host could not be resolved'); }
+  }
+  if (!ips.length) throw new Error('host could not be resolved');
+  if (ips.some(isPrivateIp)) throw new Error('private network addresses are not allowed');
+  return u;
+}
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
@@ -90,13 +134,18 @@ const routes = {
   }),
   'POST /api/unlock': async (b) => {
     if (!b.password) throw new Error('password required');
-    if (!store.isInitialized()) store.initVault(b.password);
-    else store.unlock(b.password);
+    if (!store.isInitialized()) {
+      if (String(b.password).length < 8) throw new Error('master password must be at least 8 characters');
+      store.initVault(b.password);
+    } else if (!store.unlock(b.password)) {
+      throw new Error('invalid master password');
+    }
     const s = store.readSettings();
     store.setIdleTimeout(s.idleLockMinutes == null ? 0 : s.idleLockMinutes);
     store.appendLog('security.log', 'vault unlocked');
     return { locked: false, idleLockMinutes: store.getIdleTimeout(), sessionToken: store.sessionToken() };
   },
+  'POST /api/session/check': async () => ({ ok: true }),
   'POST /api/lock': async () => { store.lock(); store.appendLog('security.log', 'vault locked (manual)'); return { locked: true }; },
 
   'GET /api/fx': async (b, q) => fxrate.rates(q && q.force === '1'),
@@ -104,14 +153,31 @@ const routes = {
   'GET /api/settings': async () => redactSettings(store.readSettings()),
   'POST /api/settings': async (b) => {
     const cur = store.readSettings();
+    const body = b || {};
+    const has = (k) => Object.prototype.hasOwnProperty.call(body, k);
+    const nonEmpty = (k) => has(k) && body[k] !== '' && body[k] !== null && body[k] !== undefined;
+    if (nonEmpty('autoTipMultiplier')) {
+      const n = Number(body.autoTipMultiplier);
+      if (!Number.isFinite(n) || n < 0.01 || n > 20) throw new Error('auto tip multiplier must be between 0.01 and 20');
+    }
+    if (nonEmpty('ethUsd')) {
+      const n = Number(body.ethUsd);
+      if (!Number.isFinite(n) || n <= 0 || n > 1e9) throw new Error('ETH price override must be a positive number');
+    }
+    if (has('idleLockMinutes') && body.idleLockMinutes !== '' && body.idleLockMinutes !== null) {
+      const n = Number(body.idleLockMinutes);
+      if (!Number.isInteger(n) || n < 0 || n > 1440) throw new Error('idle auto-lock must be a whole number of minutes between 0 and 1440');
+    }
+    if (nonEmpty('theme') && !['night', 'light'].includes(body.theme)) throw new Error('theme must be night or light');
+    if (nonEmpty('webhookUrl') && body.webhookUrl !== '***' && !isDiscordWebhookUrl(body.webhookUrl)) throw new Error('webhook must be a Discord webhook URL (https://discord.com/api/webhooks/...)');
     const next = { ...cur };
-    for (const [k, v] of Object.entries(b || {})) {
+    for (const [k, v] of Object.entries(body)) {
       if (v === '***') continue;                       // untouched redacted secret
       if (v === '' || v === null) delete next[k];      // explicit clear
       else next[k] = v;
     }
-    if (Object.prototype.hasOwnProperty.call(b || {}, 'idleLockMinutes')) {
-      next.idleLockMinutes = store.setIdleTimeout(b.idleLockMinutes);
+    if (has('idleLockMinutes')) {
+      next.idleLockMinutes = store.setIdleTimeout(body.idleLockMinutes);
     }
     store.writeSettings(next);
     return redactSettings(store.readSettings());
@@ -120,6 +186,12 @@ const routes = {
   'GET /api/chains': async () => chainsMod.list(),
   'POST /api/chains/custom': async (b) => chainsMod.addCustom(b),
   'DELETE /api/chains/custom': async (b) => chainsMod.removeCustom(b.key),
+  'GET /api/chains/private-rpc': async (b, q) => {
+    const key = String(q.chain || '').toLowerCase();
+    chainsMod.chain(key); // validate
+    const settings = store.readSettings();
+    return { chain: key, urls: (settings.privateRpc && settings.privateRpc[key]) || [] };
+  },
   'POST /api/chains/private-rpc': async (b) => {
     const key = String(b.chain || '').toLowerCase();
     chainsMod.chain(key); // validate
@@ -278,7 +350,7 @@ const routes = {
   'POST /api/mint/start': async (b) => mint.start(
     b.method === 'opensea-api' && !b.address ? b : { ...b, address: addr(b.address, 'contract address') },
   ),
-  'POST /api/mint/seadrop-probe': async (b) => mint.seadropProbe(b.chain || 'robinhood', addr(b.address, 'NFT contract')),
+  'POST /api/mint/seadrop-probe': async (b) => mint.seadropProbe(b.chain || (() => { throw new Error('chain is required'); })(), addr(b.address, 'NFT contract')),
 
   'POST /api/mint/stop': async (b) => ({ ok: mint.stop(b.runId) }),
   'POST /api/mint/stop-all': async () => ({ stopped: mint.stopAll() }),
@@ -342,10 +414,20 @@ const routes = {
     try { return store.readSealed('pnl_card_last', null); } catch { return null; }
   },
   'GET /api/img': async (b, q) => {
-    const u = String(q.url || '');
-    if (!/^https?:\/\/[^/]/.test(u)) throw new Error('url required');
-    const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
-    if (!r.ok) throw new Error(`image fetch failed (${r.status})`);
+    let u = await assertPublicUrl(q.url || '');
+    let r = null;
+    for (let hop = 0; hop < 4; hop++) {
+      r = await fetch(u.href, { redirect: 'manual', headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
+      if (r.status >= 300 && r.status < 400) {
+        const loc = r.headers.get('location');
+        try { if (r.body) await r.body.cancel(); } catch { /* */ }
+        if (!loc) throw new Error('image redirect without a location');
+        u = await assertPublicUrl(new URL(loc, u.href).href);
+        continue;
+      }
+      break;
+    }
+    if (!r || r.status >= 300) throw new Error(`image fetch failed (${r ? r.status : 'redirect loop'})`);
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length > 8 * 1024 * 1024) throw new Error('image too large (max 8MB)');
     const type = String(r.headers.get('content-type') || 'image/png').split(';')[0].trim();
@@ -363,6 +445,7 @@ const routes = {
 
   'GET /api/tasks': async () => taskmgr.listAllTasks(),
   'POST /api/tasks/stop': async (b) => ({ ok: taskmgr.stopTask(b.id, b.kind) }),
+  'POST /api/tasks/stop-all': async () => ({ stopped: taskmgr.stopAllTasks() }),
   'GET /api/projects': async () => ({ projects: wl.listProjects() }),
   'POST /api/projects/save': async (b) => wl.saveProject(b),
   'POST /api/projects/update': async (b) => wl.updateProject(b.id, b.fields || b),
@@ -389,8 +472,10 @@ const routes = {
 
   'POST /api/keyprobe': async (b) => keys.probe(b.fields),
   'POST /api/webhook/test': async (b) => {
-    const url = (b && b.url) || store.readSettings().webhookUrl;
-    if (!url) return { ok: false, error: 'webhook url is empty' };
+    const configured = store.readSettings().webhookUrl;
+    const url = (b && b.url && b.url !== '***') ? b.url : configured;
+    if (!url || url === '***') return { ok: false, error: 'webhook url is empty' };
+    if (!isDiscordWebhookUrl(url)) return { ok: false, error: 'only Discord webhook URLs are supported' };
     const t = Date.now();
     try {
       const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: `**J-AIO webhook test** — ${new Date().toISOString()}` }) });
@@ -414,7 +499,15 @@ const routes = {
 
 function redactSettings(s) {
   const out = { ...s };
-  for (const k of store.SECRET_SETTING_KEYS) if (out[k]) out[k] = '***';
+  // Private broadcast RPC URLs can contain API keys in path/query. They are
+  // sealed in the encrypted settings store and never sent to boot state or
+  // logs; expose counts only. The chains page fetches actual URLs from the
+  // session-guarded GET endpoint.
+  if (out.privateRpc && typeof out.privateRpc === 'object') {
+    out.privateRpcCounts = Object.fromEntries(Object.entries(out.privateRpc).map(([k, v]) => [k, Array.isArray(v) ? v.length : 0]));
+  }
+  for (const k of store.SECRET_SETTING_KEYS) if (out[k] !== undefined && out[k] !== '') out[k] = '***';
+  delete out.privateRpc;
   return out;
 }
 
@@ -481,7 +574,7 @@ const SEC_HEADERS = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'referrer-policy': 'no-referrer',
-  'content-security-policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.seadn.io https://*.openseauserdata.com https://*.opensea.io https://*.arweave.net https://ipfs.io https://*.ipfs.dweb.link; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+  'content-security-policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.seadn.io https://*.openseauserdata.com https://*.opensea.io https://*.arweave.net https://ipfs.io https://*.ipfs.dweb.link; connect-src 'self'; media-src 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
 };
 
 const server = http.createServer(async (req, res) => {
@@ -501,6 +594,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (u.pathname === '/api/events') {
+    // EventSource cannot send custom headers, so the per-tab session capability
+    // travels as a query parameter and is checked before the stream opens.
+    const sseToken = u.searchParams.get('token') || req.headers['x-jaio-session'];
+    if (store.isLocked() || !store.hasSessionToken(sseToken)) return send(res, 401, { error: 'missing or invalid session capability' });
     res.writeHead(200, {
       'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', ...SEC_HEADERS,
     });
@@ -518,7 +615,8 @@ const server = http.createServer(async (req, res) => {
       store.appendLog('security.log', `BLOCKED ${key} — missing X-JAIO-App header`);
       return send(res, 403, { error: 'missing X-JAIO-App header' });
     }
-    if (req.method !== 'GET' && !['POST /api/unlock', 'POST /api/lock', 'POST /api/capture'].includes(key) && !store.hasSessionToken(req.headers['x-jaio-session'])) return send(res, 401, { error: 'missing or invalid session capability' });
+    const isOpen = OPEN_ROUTES.has(key) || key === 'POST /api/lock' || key === 'GET /api/fx';
+    if (!isOpen && !store.hasSessionToken(req.headers['x-jaio-session'])) return send(res, 401, { error: 'missing or invalid session capability' });
     if (store.isLocked() && !OPEN_ROUTES.has(key)) return send(res, 423, { error: 'vault locked', locked: true });
     store.touch();
     try {
@@ -526,7 +624,7 @@ const server = http.createServer(async (req, res) => {
       const q = Object.fromEntries(u.searchParams);
       const audit = (v) => {
         const redact = (x, k = '') => {
-          if (/(password|pass|pk|private|secret|token|authorization|session)/i.test(k)) return '[REDACTED]';
+          if (/(password|pass|pk|private|secret|token|authorization|session|^urls?$|privateRpc|webhook|hook|apikey|api_key|authkey)/i.test(k)) return '[REDACTED]';
           if (Array.isArray(x)) return x.map((z) => redact(z, k));
           if (!x || typeof x !== 'object') return x;
           return Object.fromEntries(Object.entries(x).map(([kk, vv]) => [kk, redact(vv, kk)]));

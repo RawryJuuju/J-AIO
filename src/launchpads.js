@@ -70,6 +70,48 @@ function osKey() {
   return s.openseaKey || null;
 }
 
+// Map an OpenSea chain slug to our registry key; unknown slugs -> null so the
+// caller can keep a safe fallback and never silently mislabel a chain.
+function chainKeyFromOsSlug(osSlug) {
+  const slug = String(osSlug || '').trim().toLowerCase();
+  if (!slug) return null;
+  const hit = Object.keys(chainsMod.CHAINS).find((k) => chainsMod.CHAINS[k].osSlug === slug);
+  return hit || null;
+}
+
+// Build a chain hint from a URL: explicit chain slug in path/query, or hostname.
+// Returns { chain, address } where chain is a registry key or null.
+function chainHintFromUrl(u) {
+  try {
+    const url = new URL(String(u || ''));
+    const qs = url.searchParams;
+    const qChain = qs.get('chain') || qs.get('network') || qs.get('chainId') || qs.get('chainid');
+    if (qChain) {
+      const lower = String(qChain).toLowerCase();
+      const all = chainsMod.all();
+      if (all[lower]) return lower;
+      const bySlug = chainKeyFromOsSlug(lower);
+      if (bySlug) return bySlug;
+      const byId = Number(qChain);
+      if (Number.isFinite(byId) && byId > 0) { const c = chainsMod.byId(byId); if (c) return c.key; }
+    }
+    // host prefix hints: "robinhood." / "ink." / "base." etc. Only the first
+    // label counts ("base.mintbay.xyz"), avoid host substrings like "base" in
+    // unrelated domains by comparing the leading label exactly.
+    const h = url.hostname.replace(/^www\./, '').toLowerCase();
+    const label = h.split('.')[0];
+    if (chainsMod.CHAINS[label]) return label;
+    const parts = url.pathname.toLowerCase().split('/').filter(Boolean);
+    const all = chainsMod.all();
+    for (const p of parts.slice(0, 3)) {
+      if (all[p]) return p;
+      const hit = chainKeyFromOsSlug(p);
+      if (hit) return hit;
+    }
+    return null;
+  } catch { return null; }
+}
+
 function parseOsUrl(u) {
   const m1 = /opensea\.io\/collection\/([^/?#]+)/.exec(u);
   if (m1) return { slug: m1[1] };
@@ -94,9 +136,12 @@ async function opensea(url) {
   const col = await j(`https://api.opensea.io/api/v2/collections/${slug}`, { headers: H });
   if (!col.ok) throw new Error(`OpenSea collection ${col.status}`);
   const c0 = col.data.contracts?.[0] || {};
-  chainSlug = chainSlug || c0.chain || 'ethereum';
+  // Prefer the collection's own chain from OpenSea over URL hints (URLs rarely carry the chain).
+  chainSlug = c0.chain || chainSlug || 'ethereum';
   address = address || c0.address;
-  const chainKey = Object.keys(chainsMod.CHAINS).find((k) => chainsMod.CHAINS[k].osSlug === chainSlug) || 'ethereum';
+  let chainKey = chainKeyFromOsSlug(chainSlug);
+  let chainFallback = null;
+  if (!chainKey) { chainKey = 'ethereum'; chainFallback = `unknown OpenSea chain ${chainSlug}`; }
 
   const stages = [];
   const dropsUrls = [
@@ -143,9 +188,10 @@ async function opensea(url) {
     probe.phases.forEach((ph, i) => stages.push({ id: String(i), name: ph.name, price: ph.price, currency: 'ETH', maxPerWallet: ph.maxPerWallet, isPublic: true, onchain: true }));
   }
   return {
-    platform: 'opensea', chain: chainKey, address, slug,
+    platform: 'opensea', chain: chainKey, chainSlug, osChain: chainSlug, address, slug,
     name: col.data.name, supply: col.data.total_supply,
     stages, probe, mintMethod: 'opensea-api',
+    ...(chainFallback ? { chainFallback } : {}),
     note: 'OpenSea WL/public mint uses signed API calldata — mint via method=opensea-api',
   };
 }
@@ -274,9 +320,9 @@ async function transient(url) {
   const m = /(0x[a-fA-F0-9]{40})/.exec(url);
   if (!m) throw new Error('no contract address in Transient URL');
   const address = ethers.getAddress(m[1]);
-  let chainKey = 'ethereum';
+  let chainKey = chainHintFromUrl(url) || 'ethereum';
   if (/\/base\//i.test(url) || /chain=base/i.test(url)) chainKey = 'base';
-  if (/\/shape\//i.test(url)) chainKey = 'shape';
+  if (/\/shape\//i.test(url) || /chain=shape/i.test(url)) chainKey = 'shape';
   const probe = await abiMod.probeContract(chainKey, address).catch(() => null);
   return {
     platform: 'transient', chain: chainKey, address, name: probe?.name || null,
@@ -291,7 +337,7 @@ async function blever(url) {
   const m = /(0x[a-fA-F0-9]{40})/.exec(url);
   const slugM = /blever\.(?:xyz|io)\/(?:mint|drop|c)\/([^/?#]+)/i.exec(url);
   let address = m ? ethers.getAddress(m[1]) : null;
-  let chainKey = /base/i.test(url) ? 'base' : 'ethereum';
+  let chainKey = chainHintFromUrl(url) || (/base/i.test(url) ? 'base' : 'ethereum');
   if (!address && slugM) {
     for (const ep of [`https://blever.xyz/api/drops/${slugM[1]}`, `https://api.blever.xyz/drops/${slugM[1]}`]) {
       const r = await j(ep).catch(() => null);
@@ -338,9 +384,10 @@ async function zora(url) {
   const m = /(0x[a-fA-F0-9]{40})/.exec(url);
   if (!m) throw new Error('no contract in Zora URL');
   const address = ethers.getAddress(m[1]);
-  let chainKey = 'zora';
+  let chainKey = chainHintFromUrl(url) || 'zora';
   if (/\/base:/i.test(url) || /base\//i.test(url)) chainKey = 'base';
   if (/\/eth:/i.test(url)) chainKey = 'ethereum';
+  if (/\/ink:/i.test(url) || /chain=ink/i.test(url)) chainKey = 'ink';
   const tokenId = (/\/(\d+)(?:[/?#]|$)/.exec(url.split(address)[1] || '') || [])[1] || null;
   const probe = await abiMod.probeContract(chainKey, address).catch(() => null);
   return {
@@ -357,7 +404,7 @@ async function zora(url) {
 async function manifold(url) {
   const m = /(0x[a-fA-F0-9]{40})/.exec(url);
   const address = m ? ethers.getAddress(m[1]) : null;
-  const chainKey = /base/i.test(url) ? 'base' : 'ethereum';
+  const chainKey = chainHintFromUrl(url) || (/base/i.test(url) ? 'base' : 'ethereum');
   if (!address) throw new Error('paste Manifold contract address (creator core or extension)');
   const probe = await abiMod.probeContract(chainKey, address).catch(() => null);
   return {
@@ -449,4 +496,4 @@ async function resolve(input, chainHint) {
   }
 }
 
-module.exports = { detect, resolve, opensea, openseaMintData, openseaMintDataGqlBatch, openseaDropStages, openseaDropStageTimes, openseaKeepWarm, openseaDropContract, mintbay, transient, blever, launchmynft, zora, manifold, scatter, contractOnly };
+module.exports = { detect, resolve, opensea, openseaMintData, openseaMintDataGqlBatch, openseaDropStages, openseaDropStageTimes, openseaKeepWarm, openseaDropContract, mintbay, transient, blever, launchmynft, zora, manifold, scatter, contractOnly, chainKeyFromOsSlug, chainHintFromUrl };
